@@ -84,11 +84,17 @@ export interface ListCompaniesParams {
   recruitmentType?: 'social' | 'campus' | 'intern';
 }
 
+/** Per-request attribution for a shared gateway. stdio leaves it unset. */
+export interface UpstreamContext {
+  /** Proxy-verified caller IP (HTTP transport only); sent upstream as the only X-Forwarded-For entry. */
+  clientIp?: string;
+}
+
 export interface JobsGateway {
-  listJobs(params: ListJobsParams): Promise<{ jobs: UpstreamJob[]; total: number }>;
-  getJobDetail(id: string): Promise<UpstreamJobDetail | null>;
-  listCompanies(params: ListCompaniesParams): Promise<UpstreamCompany[]>;
-  getCampusTimeline(): Promise<UpstreamCampusTimeline>;
+  listJobs(params: ListJobsParams, ctx?: UpstreamContext): Promise<{ jobs: UpstreamJob[]; total: number }>;
+  getJobDetail(id: string, ctx?: UpstreamContext): Promise<UpstreamJobDetail | null>;
+  listCompanies(params: ListCompaniesParams, ctx?: UpstreamContext): Promise<UpstreamCompany[]>;
+  getCampusTimeline(ctx?: UpstreamContext): Promise<UpstreamCampusTimeline>;
 }
 
 interface ApiResponse<T> {
@@ -108,6 +114,18 @@ export class ApiError extends Error {
   }
 }
 
+/** Per-request view of a shared gateway: attribution travels with the calls, the upstream budget stays process-wide. */
+export function withClientIp(gateway: JobsGateway, clientIp: string | undefined): JobsGateway {
+  if (!clientIp) return gateway;
+  const ctx: UpstreamContext = { clientIp };
+  return {
+    listJobs: (params) => gateway.listJobs(params, ctx),
+    getJobDetail: (id) => gateway.getJobDetail(id, ctx),
+    listCompanies: (params) => gateway.listCompanies(params, ctx),
+    getCampusTimeline: () => gateway.getCampusTimeline(ctx),
+  };
+}
+
 export class JobsApi implements JobsGateway {
   private readonly baseUrl: string;
   private readonly requestTimes: number[] = [];
@@ -124,33 +142,33 @@ export class JobsApi implements JobsGateway {
     this.baseUrl = baseUrl.endsWith('/') ? baseUrl : `${baseUrl}/`;
   }
 
-  async listJobs(params: ListJobsParams) {
+  async listJobs(params: ListJobsParams, ctx?: UpstreamContext) {
     const query = this.paginationQuery(params);
     if (params.jobTitle) query.set('job_title', params.jobTitle);
     if (params.location) query.set('location', params.location);
     if (params.companyName) query.set('company_name', params.companyName);
     if (params.recruitmentType) query.set('recruitment_type', params.recruitmentType);
     query.set('sort', 'latest');
-    const data = await this.request<{ jobs: UpstreamJob[]; total: number }>('jobs/list', query);
+    const data = await this.request<{ jobs: UpstreamJob[]; total: number }>('jobs/list', query, false, ctx);
     return { jobs: Array.isArray(data.jobs) ? data.jobs : [], total: Number(data.total) || 0 };
   }
 
-  async getJobDetail(id: string) {
-    const data = await this.request<UpstreamJobDetail>(`jobs/detail/${encodeURIComponent(id)}`, undefined, true);
+  async getJobDetail(id: string, ctx?: UpstreamContext) {
+    const data = await this.request<UpstreamJobDetail>(`jobs/detail/${encodeURIComponent(id)}`, undefined, true, ctx);
     return data;
   }
 
-  async listCompanies(params: ListCompaniesParams) {
+  async listCompanies(params: ListCompaniesParams, ctx?: UpstreamContext) {
     const query = new URLSearchParams();
     if (params.jobTitle) query.set('job_title', params.jobTitle);
     if (params.location) query.set('location', params.location);
     if (params.recruitmentType) query.set('recruitment_type', params.recruitmentType);
-    const data = await this.request<{ companies: UpstreamCompany[] }>('jobs/companies', query);
+    const data = await this.request<{ companies: UpstreamCompany[] }>('jobs/companies', query, false, ctx);
     return Array.isArray(data.companies) ? data.companies : [];
   }
 
-  async getCampusTimeline() {
-    return this.request<UpstreamCampusTimeline>('jobs/campus-timeline');
+  async getCampusTimeline(ctx?: UpstreamContext) {
+    return this.request<UpstreamCampusTimeline>('jobs/campus-timeline', undefined, false, ctx);
   }
 
   private paginationQuery(params: ListJobsParams) {
@@ -167,7 +185,7 @@ export class JobsApi implements JobsGateway {
     this.requestTimes.push(now);
   }
 
-  private async request<T>(path: string, query?: URLSearchParams, allowNotFound = false): Promise<T> {
+  private async request<T>(path: string, query?: URLSearchParams, allowNotFound = false, ctx?: UpstreamContext): Promise<T> {
     this.acquire();
     const url = new URL(path, this.baseUrl);
     if (query) url.search = query.toString();
@@ -178,6 +196,8 @@ export class JobsApi implements JobsGateway {
         headers: {
           Accept: 'application/json',
           'User-Agent': 'ruyuejian-jobs-mcp/0.1.3',
+          // The jobs API trusts exactly one proxy hop (this process), so one entry is the whole chain.
+          ...(ctx?.clientIp ? { 'X-Forwarded-For': ctx.clientIp } : {}),
         },
         signal: controller.signal,
       });

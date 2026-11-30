@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { Server } from 'node:http';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
+import type { JobsGateway } from '../src/api.js';
 import { createJobsHttpServer, type HttpServerOptions } from '../src/http.js';
 import { makeGateway, makeJob } from './fixtures.js';
 
@@ -82,6 +83,60 @@ describe('Streamable HTTP transport', () => {
     expect(third.status).toBe(429);
     expect(Number(third.headers.get('retry-after'))).toBeGreaterThan(0);
     expect(await third.json()).toMatchObject({ error: 'rate_limited' });
+  });
+
+  it('keys the limiter on proxy-written X-Real-IP and ignores the spoofable XFF left side', async () => {
+    const { base } = await startServer({ gateway: makeGateway(), rateLimitPerMinute: 2, trustProxy: true });
+    const spoofed = (left: string) => ({
+      ...postHeaders, 'X-Forwarded-For': `${left}, 10.0.0.1`, 'X-Real-IP': '203.0.113.9',
+    });
+    const first = await fetch(`${base}/mcp`, { method: 'POST', headers: spoofed('198.51.100.1'), body: initializeBody(1) });
+    const second = await fetch(`${base}/mcp`, { method: 'POST', headers: spoofed('198.51.100.2'), body: initializeBody(2) });
+    const third = await fetch(`${base}/mcp`, { method: 'POST', headers: spoofed('198.51.100.3'), body: initializeBody(3) });
+    expect(first.status).not.toBe(429);
+    expect(second.status).not.toBe(429);
+    expect(third.status).toBe(429);
+
+    const otherClient = await fetch(`${base}/mcp`, {
+      method: 'POST', headers: { ...postHeaders, 'X-Real-IP': '203.0.113.10' }, body: initializeBody(4),
+    });
+    expect(otherClient.status).not.toBe(429);
+  });
+
+  it('falls back to the right-most X-Forwarded-For entry, never the client-controlled left', async () => {
+    const { base } = await startServer({ gateway: makeGateway(), rateLimitPerMinute: 2, trustProxy: true });
+    const viaProxy = (left: string) => ({ ...postHeaders, 'X-Forwarded-For': `${left}, 203.0.113.9` });
+    const first = await fetch(`${base}/mcp`, { method: 'POST', headers: viaProxy('198.51.100.1'), body: initializeBody(1) });
+    const second = await fetch(`${base}/mcp`, { method: 'POST', headers: viaProxy('198.51.100.2'), body: initializeBody(2) });
+    const third = await fetch(`${base}/mcp`, { method: 'POST', headers: viaProxy('198.51.100.3'), body: initializeBody(3) });
+    expect(first.status).not.toBe(429);
+    expect(second.status).not.toBe(429);
+    expect(third.status).toBe(429);
+  });
+
+  it('relays the proxy-verified client IP upstream, never the client-supplied XFF chain', async () => {
+    const listJobs = vi.fn<JobsGateway['listJobs']>(async () => ({ jobs: [makeJob()], total: 1 }));
+    const searchFrom = async (trustProxy: boolean, headers: Record<string, string>) => {
+      const { base } = await startServer({ gateway: makeGateway({ listJobs }), trustProxy });
+      const client = new Client({ name: 'http-eval', version: '1.0.0' });
+      const transport = new StreamableHTTPClientTransport(new URL(`${base}/mcp`), { requestInit: { headers } });
+      cleanups.push(async () => { await client.close(); });
+      await client.connect(transport);
+      await client.callTool({ name: 'search_jobs', arguments: { query: 'AI 产品经理', limit: 20, offset: 0 } });
+    };
+    const relayed = (call: number) => listJobs.mock.calls[call]?.[1];
+
+    await searchFrom(true, { 'X-Real-IP': '203.0.113.9', 'X-Forwarded-For': '6.6.6.6, 10.0.0.1' });
+    expect(relayed(0)).toEqual({ clientIp: '203.0.113.9' });
+
+    await searchFrom(true, { 'X-Forwarded-For': '6.6.6.6, 203.0.113.10' });
+    expect(relayed(1)).toEqual({ clientIp: '203.0.113.10' });
+
+    await searchFrom(true, { 'X-Real-IP': 'not-an-ip', 'X-Forwarded-For': '6.6.6.6, 10.0.0.1' });
+    expect(relayed(2)).toBeUndefined();
+
+    await searchFrom(false, { 'X-Real-IP': '203.0.113.9', 'X-Forwarded-For': '6.6.6.6, 10.0.0.1' });
+    expect(relayed(3)).toBeUndefined();
   });
 
   it('blocks obvious scraper User-Agents', async () => {

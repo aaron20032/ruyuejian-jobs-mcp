@@ -238,11 +238,12 @@ curl "https://registry.modelcontextprotocol.io/v0.1/servers?search=com.ruyuejian
        proxy_http_version 1.1;
        proxy_set_header Host $host;
        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+       proxy_set_header X-Real-IP $remote_addr;   # 限流键来源（覆盖语义，客户端自带值被丢弃）
        proxy_read_timeout 300s;      # SSE 长连接余量
    }
    ```
    改完 `docker exec ruyuejian-frontend nginx -t && docker exec ruyuejian-frontend nginx -s reload`；仓库 `frontend/nginx.conf` 同步加同段保持基线一致。
-3. **限流 IP 来源**：生产**必须** `RUYUEJIAN_MCP_TRUST_PROXY=1`（compose 已设）——容器内 `req.socket.remoteAddress` 是 nginx 容器 IP，不开 trust proxy 等于**全体用户共用一个 60/min 桶**。左段 XFF 理论可伪造（弱信号，与驾驶舱爬虫治理同口径）；硬上限靠共享上游桶（30 req/min 进程级）+ 可选 Bearer（`MCP_HTTP_TOKEN`，.env.prod 注入）。
+3. **限流 IP 来源**：生产**必须** `RUYUEJIAN_MCP_TRUST_PROXY=1`（compose 已设）——容器内 `req.socket.remoteAddress` 是 nginx 容器 IP，不开 trust proxy 等于**全体用户共用一个 60/min 桶**。开启后 `clientIp()` 优先取 nginx 写入的 `X-Real-IP`（`proxy_set_header` 覆盖语义，客户端自带的同名头被丢弃；`www` 直解源站 `124.222.54.114`，`$remote_addr` 即真实客户端），其次取 XFF **右段**（最近一跳代理追加值）；客户端可控的 XFF **左段永不采信**（2026-11-30 修复：此前取左段，客户端每次随机改左段即得新 key，按 IP 60/min 形同虚设）。**部署约束**：前置代理必须覆盖 `X-Real-IP` 或在 XFF 右侧追加，不得透传客户端原值；若 `www` 日后迁入 EdgeOne，`$remote_addr` 变 EO 节点 IP、同节点用户共桶，须在 nginx 该 location 加 `set_real_ip_from <EO 回源网段>` + `real_ip_header`。进程级硬上限仍靠共享上游桶（30 req/min）+ 可选 Bearer（`MCP_HTTP_TOKEN`，.env.prod 注入）。**上游配额归属（2026-11-30 本地已实现待发版）**：`trustProxy` 开启时 `http.ts` 把同一已验证 IP（须 `net.isIP` 字面地址）经 `withClientIp` 绑成每请求 gateway 视图（共享实例的 30/min 预算不变），`api.ts` 以 `X-Forwarded-For: <该 IP>` **单条**写入上游请求、不转发客户端自带 XFF 链；backend `trust proxy=1`、socket 对端是 mcp 容器、恰一跳可信，配额主体由 `ip:172.20.0.7` 共享桶变为逐调用方 `ip:<真实 IP>`（上游不带 Authorization，仍为 anon 档，与 stdio 同口径）。`trustProxy` 关闭或头值非字面 IP 时不带 XFF、backend 回落 socket 地址。回滚无独立开关，随 mcp 镜像回退上一 TAG。
 4. **上游走内网**：compose 已设 `RUYUEJIAN_API_BASE_URL=http://backend:3000/api`，免绕 EdgeOne/公网回环，省出口带宽。
 5. 多副本时进程内 limiter 失去全局语义，须在 nginx/Redis 层做共享限流（当前单副本，暂不涉及）。缓存放心：SDK 响应自带 `Cache-Control: no-cache, no-transform`，边缘 JSON（healthz/401/429）自带 `no-store`，EdgeOne 跟随源站。
 
@@ -253,6 +254,7 @@ curl "https://registry.modelcontextprotocol.io/v0.1/servers?search=com.ruyuejian
 3. 连续打满限流后出现 429 + `Retry-After`；若启用 Bearer，无 token 返 401。
 4. `server.json` 的 `remotes[0].url`（`https://www.ruyuejian.com/api/mcp`）与实际一致；npm/Registry 发布时回读确认远程条目生效。
 5. 站内 `/mcp` 页的接入口径已随前端改动切远程优先（含 stdio 兜底 tab）——**随同一次发版生效**，勿在 nginx location 未加时单独放前端页面（会宣传一个 404 端点）。`llms.txt`/`llms-full.txt` 的 MCP 段落部署后同步补远程端点口径（端点未上线前不改，避免教 AI 访问 404）。
+6. backend `[JobsQuota]` 日志中 `ua=ruyuejian-jobs-mcp/0.1.3` 的行 `subject=ip:<调用方真实 IP>`，托管调用不再出现 `subject=ip:172.20.0.7`（重现 = 透传未生效：旧镜像或 `RUYUEJIAN_MCP_TRUST_PROXY` 未开）。
 
 **灰度纪律**：先小范围验证滥用面与限流有效性（盯 `/api/mcp` 的 429 率与上游桶命中），再对外推广远程 URL；宁可暂缓放量，也不要让一个随时可能因滥用被迫下线的端点损伤已接入用户的信任。回滚：nginx 删 location 即断外路（容器可留），server.json `remotes` 随下次 npm 发布移除。
 
