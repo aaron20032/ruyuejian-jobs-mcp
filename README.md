@@ -97,10 +97,10 @@ Environment variables:
 | `RUYUEJIAN_MCP_HTTP_TOKEN` | _(unset)_ | When set, requires `Authorization: Bearer <token>` |
 | `RUYUEJIAN_MCP_HTTP_RATE_LIMIT` | `60` | Per-IP requests per minute |
 | `RUYUEJIAN_MCP_BLOCK_BOTS` | `1` | Set `0` to disable the scraper User-Agent block |
-| `RUYUEJIAN_MCP_TRUST_PROXY` | `0` | Set `1` to read the client IP from `X-Forwarded-For` |
+| `RUYUEJIAN_MCP_TRUST_PROXY` | `0` | Set `1` to read the client IP from the proxy-written `X-Real-IP` (then the right-most `X-Forwarded-For` entry); the client-controlled left-most XFF entry is never used. The same IP (when a literal address) is relayed to the jobs API as the only `X-Forwarded-For` entry, so its quota is attributed per caller instead of per process |
 | `RUYUEJIAN_API_BASE_URL` | `https://www.ruyuejian.com/api` | Upstream jobs API |
 
-`GET /healthz` returns a liveness probe. The server is stateless (a fresh session per request), so it scales horizontally without sticky sessions; the per-IP limiter is per-instance, so put a shared limiter at the proxy when running multiple replicas.
+`GET /healthz` returns a liveness probe. The server is stateless (a fresh session per request), so it scales horizontally without sticky sessions; the per-IP limiter is per-instance, so put a shared limiter at the proxy when running multiple replicas. With `RUYUEJIAN_MCP_TRUST_PROXY=1` the proxy in front must overwrite `X-Real-IP` (nginx: `proxy_set_header X-Real-IP $remote_addr;`) or append to `X-Forwarded-For` — never pass the client's own header through unchanged, and if the proxy itself sits behind a CDN make sure it resolves the real client IP first (`set_real_ip_from` / `real_ip_header`). That verified IP is also the value sent upstream as `X-Forwarded-For` — a single entry, the client-supplied chain is never relayed — because the jobs API trusts exactly one proxy hop and resolves it to the caller.
 
 ## Tools
 

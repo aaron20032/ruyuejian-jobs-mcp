@@ -12,18 +12,22 @@
  * budget (30 req/min) meaningful across all clients of this process.
  *
  * Edge defenses (the local stdio bucket cannot isolate clients on a public endpoint):
- *   - per-IP sliding-window rate limit (server-side, enforced before any tool work)
+ *   - per-IP sliding-window rate limit (server-side, enforced before any tool work; keyed on
+ *     proxy-written X-Real-IP / right-most XFF, never the spoofable left-most XFF entry)
  *   - optional bearer token (RUYUEJIAN_MCP_HTTP_TOKEN); unset = public read-only
  *   - narrow scraper User-Agent block, consistent with the project's crawler stance
+ *   - the same proxy-verified IP is relayed to the jobs API as the only X-Forwarded-For entry,
+ *     so its quota is attributed per caller instead of to this process's socket address
  *
  * Deployment is a gated production step (see PUBLISHING.md). This file only serves;
  * it does not publish registry metadata or touch the production host.
  */
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
 import { timingSafeEqual } from 'node:crypto';
+import { isIP } from 'node:net';
 import { pathToFileURL } from 'node:url';
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
-import { DEFAULT_API_BASE_URL, JobsApi, type JobsGateway } from './api.js';
+import { DEFAULT_API_BASE_URL, JobsApi, withClientIp, type JobsGateway } from './api.js';
 import { createJobsMcpServer } from './server.js';
 import { createRateLimiter } from './rateLimit.js';
 
@@ -40,7 +44,11 @@ export interface HttpServerOptions {
   rateLimitPerMinute?: number;
   /** Block obvious scraper User-Agents. Default true. */
   blockBots?: boolean;
-  /** Trust X-Forwarded-For left-most segment for the client IP. Default false (socket address). */
+  /**
+   * Trust proxy-written client IP headers: `X-Real-IP`, then the right-most `X-Forwarded-For`
+   * entry. Default false (socket address). The client-controlled left-most XFF entry is never read.
+   * Also gates relaying that IP to the jobs API as X-Forwarded-For (per-caller quota attribution).
+   */
   trustProxy?: boolean;
   /** Injectable clock for the edge limiter (tests). */
   now?: () => number;
@@ -69,14 +77,36 @@ function safeEqual(a: string, b: string): boolean {
   return timingSafeEqual(bufA, bufB);
 }
 
+function headerString(value: string | string[] | undefined): string {
+  return Array.isArray(value) ? value.join(',') : value ?? '';
+}
+
+/** Proxy-written client address: `X-Real-IP` (nginx overwrites it with `$remote_addr`), else the right-most XFF entry. */
+function proxyClientIp(req: IncomingMessage): string | undefined {
+  const realIp = headerString(req.headers['x-real-ip']).split(',').pop()?.trim();
+  if (realIp) return realIp;
+  return headerString(req.headers['x-forwarded-for']).split(',').pop()?.trim() || undefined;
+}
+
+/**
+ * Resolve the rate-limit key for a request that arrived through the trusted reverse proxy.
+ *
+ * The left-most X-Forwarded-For entry is client-controlled (nginx `$proxy_add_x_forwarded_for`
+ * preserves whatever the client sent and appends `$remote_addr` on the right), so a client
+ * rotating that value would get a fresh bucket per request. Only proxy-written values are read.
+ */
 function clientIp(req: IncomingMessage, trustProxy: boolean): string {
-  if (trustProxy) {
-    const forwarded = req.headers['x-forwarded-for'];
-    const raw = Array.isArray(forwarded) ? forwarded[0] : forwarded;
-    const first = raw?.split(',')[0]?.trim();
-    if (first) return first;
-  }
-  return req.socket.remoteAddress ?? 'unknown';
+  return (trustProxy ? proxyClientIp(req) : undefined) ?? req.socket.remoteAddress ?? 'unknown';
+}
+
+/**
+ * Caller IP relayed to the jobs API as X-Forwarded-For (its `trust proxy` is 1 hop, so the single
+ * entry resolves to the caller). Only a proxy-written literal IP qualifies: without trustProxy the
+ * socket address is the proxy itself, and a non-literal value would be forwarded as a bogus subject.
+ */
+function forwardableClientIp(req: IncomingMessage, trustProxy: boolean): string | undefined {
+  const candidate = trustProxy ? proxyClientIp(req) : undefined;
+  return candidate && isIP(candidate) ? candidate : undefined;
 }
 
 /**
@@ -151,7 +181,7 @@ export function createJobsHttpServer(options: HttpServerOptions = {}): Server {
     }
 
     // Stateless: a fresh server + transport per request, sharing the upstream gateway.
-    const mcp = createJobsMcpServer(gateway);
+    const mcp = createJobsMcpServer(withClientIp(gateway, forwardableClientIp(req, trustProxy)));
     const transport = new StreamableHTTPServerTransport({ sessionIdGenerator: undefined, enableJsonResponse: true });
     res.on('close', () => {
       void transport.close();

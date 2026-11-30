@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { JobsApi } from '../src/api.js';
+import { JobsApi, withClientIp } from '../src/api.js';
 import { MAX_REQUESTS_PER_MINUTE } from '../src/contract.js';
 
 describe('JobsApi', () => {
@@ -15,8 +15,35 @@ describe('JobsApi', () => {
     expect(Object.fromEntries(url.searchParams)).toMatchObject({
       job_title: '前端', location: '北京', company_name: '腾讯', recruitment_type: 'social', sort: 'latest', limit: '20', offset: '40',
     });
-    expect(options.headers).toMatchObject({ Accept: 'application/json', 'User-Agent': 'ruyuejian-jobs-mcp/0.1.3' });
+    expect(options.headers).toMatchObject({ Accept: 'application/json', 'User-Agent': 'ruyuejian-jobs-mcp/0.1.4' });
     expect(options.headers).not.toHaveProperty('Authorization');
+  });
+
+  it('forwards the caller IP as the only X-Forwarded-For entry, and no header without one', async () => {
+    const fetchMock = vi.fn(async () => new Response(JSON.stringify({ success: true, data: { jobs: [], total: 0 } }), { status: 200 }));
+    const api = new JobsApi('https://example.test/api', fetchMock);
+    const headersOf = (call: number) => (fetchMock.mock.calls[call] as unknown as [URL, RequestInit])[1].headers;
+
+    await withClientIp(api, '203.0.113.9').getJobDetail('11111111-1111-4111-8111-111111111111');
+    await api.getJobDetail('11111111-1111-4111-8111-111111111111');
+
+    expect(headersOf(0)).toMatchObject({ 'X-Forwarded-For': '203.0.113.9' });
+    expect(headersOf(1)).not.toHaveProperty('X-Forwarded-For');
+    expect(withClientIp(api, undefined)).toBe(api);
+  });
+
+  it('keeps the upstream budget process-wide across client-bound views', async () => {
+    let clock = 0;
+    const fetchMock = vi.fn(async () => new Response(JSON.stringify({ success: true, data: { jobs: [], total: 0 } }), { status: 200 }));
+    const api = new JobsApi('https://example.test/api', fetchMock, () => clock);
+    const bound = withClientIp(api, '203.0.113.9');
+
+    for (let index = 0; index < MAX_REQUESTS_PER_MINUTE; index++) {
+      await (index % 2 ? bound : api).listJobs({ limit: 20, offset: 0 });
+    }
+    await expect(bound.listJobs({ limit: 20, offset: 0 })).rejects.toMatchObject({ code: 'LOCAL_RATE_LIMITED', retryable: true });
+    clock += 60_001;
+    await expect(bound.listJobs({ limit: 20, offset: 0 })).resolves.toEqual({ jobs: [], total: 0 });
   });
 
   it('returns null for a missing or delisted detail', async () => {
