@@ -42,7 +42,7 @@ export function createJobsMcpServer(gateway: JobsGateway = new JobsApi()) {
 
   server.registerTool('search_jobs', {
     title: 'Search official-career-page jobs in China',
-    description: 'Search active China job postings collected from company official career pages. Use a short job-title keyword, a Chinese city name, optional company and recruitment type. postedWithinDays is a rolling N*24-hour filter over at most 100 scanned records. Every job includes provenance when available. NO_RESULTS and partial date coverage must be reported honestly; never invent jobs or URLs.',
+    description: 'Search active China job postings collected from company official career pages. Use a short job-title keyword, a Chinese city name, optional company and recruitment type. Job-function keywords must be short Chinese terms such as 产品经理 or UI/UX设计, and city names must be in Chinese such as 北京 or 上海. postedWithinDays is a rolling N*24-hour filter over at most 100 scanned records. Every job includes provenance and its Ruyuejian page link (siteUrl) when available. NO_RESULTS and partial date coverage must be reported honestly; never invent jobs or URLs.',
     inputSchema: SearchJobsInputSchema,
     outputSchema: SearchJobsOutputSchema,
     annotations: READ_ONLY,

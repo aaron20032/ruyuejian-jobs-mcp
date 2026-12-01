@@ -46,8 +46,12 @@ describe('Streamable HTTP transport', () => {
     const result = await client.callTool({ name: 'search_jobs', arguments: { query: 'AI 产品经理', city: '北京', limit: 20, offset: 0 } });
     expect(result.isError).not.toBe(true);
     expect(result.structuredContent).toMatchObject({
-      contractVersion: '1.0.0', status: 'ok',
-      data: { jobs: [{ source: { officialUrl: 'https://careers.example.com/jobs/123' } }] },
+      contractVersion: '1.1.0', status: 'ok',
+      data: { jobs: [{
+        id: '11111111-1111-4111-8111-111111111111',
+        source: { officialUrl: 'https://careers.example.com/jobs/123' },
+        siteUrl: 'https://www.ruyuejian.com/job/11111111-1111-4111-8111-111111111111',
+      }] },
     });
   });
 

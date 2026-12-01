@@ -5,6 +5,7 @@ import {
   DATA_REFRESH,
   DATA_SOURCE,
   DATE_SCAN_LIMIT,
+  SITE_BASE_URL,
   ToolEnvelope,
 } from './contract.js';
 import { JobIdInput, ListCompaniesInput, SearchJobsInput } from './schemas.js';
@@ -30,6 +31,8 @@ interface Job {
   experienceRequired: string | null;
   educationRequired: string | null;
   source: Source;
+  /** Page on Ruyuejian; omitted (never invented) when the upstream id is not a canonical UUID. */
+  siteUrl?: string;
 }
 
 interface JobDetail extends Job {
@@ -42,6 +45,8 @@ interface CompaniesData {
   companies: Array<{
     name: string;
     slug: string | null;
+    /** Page on Ruyuejian; omitted (never invented) when the upstream slug is not well-formed. */
+    siteUrl?: string;
     companyType: string | null;
     activeJobCount: number;
     locations: string[];
@@ -108,6 +113,20 @@ function officialUrl(value: unknown): string | null {
   }
 }
 
+// siteUrl is derived, never invented: the upstream id/slug is interpolated into a URL, so only a
+// canonical shape qualifies (hex-and-dashes UUID; lowercase slug). Anything else omits the field
+// rather than guessing a path or letting path/query fragments leak into the link.
+const JOB_UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+const COMPANY_SLUG_RE = /^[a-z0-9][a-z0-9-]*$/;
+
+function jobSiteUrl(id: unknown): string | undefined {
+  return typeof id === 'string' && JOB_UUID_RE.test(id) ? `${SITE_BASE_URL}/job/${id}` : undefined;
+}
+
+function companySiteUrl(slug: unknown): string | undefined {
+  return typeof slug === 'string' && COMPANY_SLUG_RE.test(slug) ? `${SITE_BASE_URL}/company/${slug}` : undefined;
+}
+
 function mapSource(job: UpstreamJob | UpstreamJobDetail): Source {
   const detail = job as UpstreamJobDetail;
   return {
@@ -120,6 +139,7 @@ function mapSource(job: UpstreamJob | UpstreamJobDetail): Source {
 }
 
 function mapJob(job: UpstreamJob): Job {
+  const siteUrl = jobSiteUrl(job.id);
   return {
     id: job.id,
     title: job.title,
@@ -133,6 +153,7 @@ function mapJob(job: UpstreamJob): Job {
     experienceRequired: job.experience_required ?? null,
     educationRequired: job.education_required ?? null,
     source: mapSource(job),
+    ...(siteUrl ? { siteUrl } : {}),
   };
 }
 
@@ -274,13 +295,17 @@ export async function listCompanies(
     location: input.city,
     recruitmentType: input.recruitmentType,
   });
-  const mapped = companies.map((company) => ({
-    name: company.company,
-    slug: company.slug,
-    companyType: company.company_type,
-    activeJobCount: company.job_count,
-    locations: company.locations,
-  }));
+  const mapped = companies.map((company) => {
+    const siteUrl = companySiteUrl(company.slug);
+    return {
+      name: company.company,
+      slug: company.slug,
+      companyType: company.company_type,
+      activeJobCount: company.job_count,
+      locations: company.locations,
+      ...(siteUrl ? { siteUrl } : {}),
+    };
+  });
   const current = now();
   return {
     contractVersion: CONTRACT_VERSION,

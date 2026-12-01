@@ -56,6 +56,7 @@ const JobSchema = z.object({
   experienceRequired: z.string().nullable(),
   educationRequired: z.string().nullable(),
   source: SourceSchema,
+  siteUrl: z.string().url().optional(),
 });
 
 const JobDetailSchema = JobSchema.extend({
@@ -87,6 +88,7 @@ const DetailDataSchema = z.object({ job: JobDetailSchema.nullable() });
 const CompanySchema = z.object({
   name: z.string(),
   slug: z.string().nullable(),
+  siteUrl: z.string().url().optional(),
   companyType: z.string().nullable(),
   activeJobCount: z.number(),
   locations: z.array(z.string()),

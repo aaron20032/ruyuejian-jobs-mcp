@@ -1,6 +1,6 @@
 # 发布与推广执行手册
 
-本文件列出必须由账号所有者或发布者执行的外部操作。当前代码、测试和发布物料已就绪，但尚未发布 npm、提交 Registry、创建 PR、发帖或部署生产。
+本文件列出必须由账号所有者或发布者执行的外部操作。npm 与官方 Registry 已发布（线上版本以 `npm view` 与 Registry 回读为准），托管端点 `https://www.ruyuejian.com/api/mcp` 已在生产运行；后续每次变更仍须按本文流程执行，其中 npm / Registry 发布与生产发版均受项目发版门禁约束，本文不得绕过。
 
 ## 0. 发布前最后检查
 
@@ -224,11 +224,11 @@ curl "https://registry.modelcontextprotocol.io/v0.1/servers?search=com.ruyuejian
 
 ## 4b. 部署远程 Streamable HTTP 端点（受发版门禁约束）
 
-远程优先策略的托管端点 **`https://www.ruyuejian.com/api/mcp`** 由本包的 HTTP 入口（`dist/http.js`，bin `ruyuejian-jobs-mcp-http`）提供，与 stdio 共用 `createJobsMcpServer()` 工厂，工具与数据契约不分叉。**部署属生产发版动作**，必须等待用户明确下达包含「请将最新项目部署到腾讯云服务器」的指令，本手册不得绕过门禁。
+远程优先策略的托管端点 **`https://www.ruyuejian.com/api/mcp`** 由本包的 HTTP 入口（`dist/http.js`，bin `ruyuejian-jobs-mcp-http`）提供，与 stdio 共用 `createJobsMcpServer()` 工厂，工具与数据契约不分叉。**当前状态（2026-12-01 实测）：端点已在生产运行**（`initialize` 返回 200）。**对它的任何变更（镜像重建、compose/nginx 改动）仍属生产发版动作**，必须等待用户明确下达包含「请将最新项目部署到腾讯云服务器」的指令，本手册不得绕过门禁；下文部署形态既是首次上线清单，也是每次变更的核对清单。
 
 **为什么是这个 URL（2026-11-25 只读探测定案，勿改回 `/mcp`）**：主域 `/mcp` 已被站内落地页占用（`www.ruyuejian.com/mcp` 返 200 HTML），apex `ruyuejian.com` 全路径 301 到 www——所以 `ruyuejian.com/mcp` 会被 301 到落地页，MCP 客户端拿不到端点。`/api/mcp` 走站点既有动态 `/api` 前缀（POST 过 EdgeOne 已验证），零新增 DNS/证书，只差一条 nginx location。
 
-部署形态（仓库已备齐，随发版生效）：
+部署形态（已在生产运行；后续变更随发版生效）：
 
 1. **独立容器**：`docker-compose.prod.yml` 的 `mcp` 服务（镜像 `ruyuejian_container/mcp`，随 `build-images.bat`/`push-images.bat` 同 TAG 构建推送）。容器内监听 `0.0.0.0:8080`，MCP 路径对齐公网路径 `/api/mcp`，不发布宿主端口，仅内网可达。
 2. **nginx 反代（服务器 `~/nginx.conf`，分叉维护规范：先 diff 再最小增量，严禁整文件覆盖）**——最长前缀匹配自动优先于既有 `/api/` 段，放在哪都生效：
@@ -250,10 +250,10 @@ curl "https://registry.modelcontextprotocol.io/v0.1/servers?search=com.ruyuejian
 发版后验收（只读）：
 
 1. `docker compose ps` mcp 容器 healthy（healthcheck 打容器内 `/healthz`）；`docker exec ruyuejian-mcp wget -qO- http://127.0.0.1:8080/healthz` 返回 `{"status":"ok"}`。
-2. `curl -s -X POST https://www.ruyuejian.com/api/mcp -H 'Content-Type: application/json' -H 'Accept: application/json, text/event-stream' -d '{"jsonrpc":"2.0","id":1,"method":"initialize",...}'` 返回 JSON-RPC result；再用真实 MCP 客户端 `claude mcp add --transport http ruyuejian-jobs https://www.ruyuejian.com/api/mcp` 跑 `listTools`/`search_jobs`，验 `contractVersion 1.0.0` 且带 `source.officialUrl`。
+2. `curl -s -X POST https://www.ruyuejian.com/api/mcp -H 'Content-Type: application/json' -H 'Accept: application/json, text/event-stream' -d '{"jsonrpc":"2.0","id":1,"method":"initialize",...}'` 返回 JSON-RPC result；再用真实 MCP 客户端 `claude mcp add --transport http ruyuejian-jobs https://www.ruyuejian.com/api/mcp` 跑 `listTools`/`search_jobs`，验 `contractVersion` 与 `src/contract.ts` 的 `CONTRACT_VERSION` 一致（本地源码当前 `1.1.0`；旧镜像返回 `1.0.0` 属预期，说明新镜像尚未发版），且带 `source.officialUrl` 与 `siteUrl`（新契约）。
 3. 连续打满限流后出现 429 + `Retry-After`；若启用 Bearer，无 token 返 401。
 4. `server.json` 的 `remotes[0].url`（`https://www.ruyuejian.com/api/mcp`）与实际一致；npm/Registry 发布时回读确认远程条目生效。
-5. 站内 `/mcp` 页的接入口径已随前端改动切远程优先（含 stdio 兜底 tab）——**随同一次发版生效**，勿在 nginx location 未加时单独放前端页面（会宣传一个 404 端点）。`llms.txt`/`llms-full.txt` 的 MCP 段落部署后同步补远程端点口径（端点未上线前不改，避免教 AI 访问 404）。
+5. 站内 `/mcp` 页的接入口径已随前端改动切远程优先（含 stdio 兜底 tab）——须与 nginx location 同一次发版生效，勿在 location 未加时单独放前端页面（会宣传一个 404 端点）。`llms.txt`/`llms-full.txt` 的 MCP 段落应补远程端点口径：端点已上线，发版时核对线上文件是否已带远程 URL，未带则随该次发版补齐（此前「端点未上线前不改」的约束已解除）。
 6. backend `[JobsQuota]` 日志中 `ua=ruyuejian-jobs-mcp/0.1.4` 的行 `subject=ip:<调用方真实 IP>`，托管调用不再出现 `subject=ip:172.20.0.7`（重现 = 透传未生效：旧镜像或 `RUYUEJIAN_MCP_TRUST_PROXY` 未开）。
 
 **灰度纪律**：先小范围验证滥用面与限流有效性（盯 `/api/mcp` 的 429 率与上游桶命中），再对外推广远程 URL；宁可暂缓放量，也不要让一个随时可能因滥用被迫下线的端点损伤已接入用户的信任。回滚：nginx 删 location 即断外路（容器可留），server.json `remotes` 随下次 npm 发布移除。
@@ -330,6 +330,8 @@ Registry: com.ruyuejian/ruyuejian-jobs-mcp
 - 工具调用成功率、上游错误率和耗时；
 - `no_results` 比例及日期过滤 `partial` 比例；
 - 有结果但 `officialUrl=null` 的比例；
+- 有结果但 `siteUrl` 缺失的比例（仅在上游 id / slug 非规范形态时才会缺失，应接近 0；升高说明上游主键形态变了，先查上游再谈契约）；
+- Agent 回答是否把 `siteUrl` 与 `officialUrl` 并列展示（抽查对话记录；只给官网链接说明客户端忽略了 `agentInstructions`，考虑加强工具描述而非改契约）；
 - 是否出现模型补造岗位、日期或官网链接的反馈。
 
 本地排障可设置 `RUYUEJIAN_MCP_TELEMETRY=1`，事件只写 stderr，不含原始查询词、岗位 ID、描述或 URL。若遥测显示某类查询持续空结果，先改工具 Schema/描述或补 eval，再考虑扩大推广，不用新增目录掩盖质量问题。

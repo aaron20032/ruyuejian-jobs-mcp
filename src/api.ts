@@ -1,8 +1,9 @@
-import { MAX_REQUESTS_PER_MINUTE } from './contract.js';
+import { MAX_REQUESTS_PER_MINUTE, SITE_BASE_URL } from './contract.js';
 
 // Canonical www host (apex ruyuejian.com 301-redirects every path to www; using the
-// canonical host removes the redirect hop and the redirect dependency).
-export const DEFAULT_API_BASE_URL = 'https://www.ruyuejian.com/api';
+// canonical host removes the redirect hop and the redirect dependency). Derived from the
+// same origin that backs `siteUrl` so the two can never drift apart.
+export const DEFAULT_API_BASE_URL = `${SITE_BASE_URL}/api`;
 
 export interface UpstreamJob {
   id: string;

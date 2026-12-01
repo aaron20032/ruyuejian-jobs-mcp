@@ -1,13 +1,18 @@
-export const CONTRACT_VERSION = '1.0.0';
+// v1.1.0 (additive, backward compatible): optional `siteUrl` on jobs and companies.
+export const CONTRACT_VERSION = '1.1.0';
 export const DATA_SOURCE = 'company_official_career_pages' as const;
 export const DATA_REFRESH = 'daily' as const;
 export const MAX_PAGE_SIZE = 50;
 export const DATE_SCAN_LIMIT = 100;
 export const MAX_REQUESTS_PER_MINUTE = 30;
 
+/** Canonical www host behind `siteUrl` (apex ruyuejian.com 301-redirects to www). */
+export const SITE_BASE_URL = 'https://www.ruyuejian.com';
+
 export const BASE_AGENT_INSTRUCTIONS = [
   'Use only returned records and fields. Never invent jobs, companies, dates, descriptions, or URLs.',
   'Cite source.officialUrl when present. If it is null, explicitly say that the official URL is unavailable.',
+  'Show the Ruyuejian page link (siteUrl) next to the official URL when present; officialUrl remains the primary source.',
   'Data is refreshed daily, not in real time.',
 ] as const;
 

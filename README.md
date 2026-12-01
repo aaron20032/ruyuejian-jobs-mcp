@@ -1,6 +1,6 @@
 # Ruyuejian Jobs MCP
 
-Search China tech jobs from companies' **official career pages**, directly inside Claude, Cursor, or another MCP client. Every result preserves its official source URL when available, source publication time, and first-seen time.
+Search China tech jobs from companies' **official career pages**, directly inside Claude, Cursor, Codex, or another MCP client. Every result preserves its official source URL when available, source publication time, first-seen time, and a `siteUrl` link to the job's page on Ruyuejian.
 
 **Data is collected from public official career pages and refreshed daily, not in real time.** Delisted jobs are removed by source-reachability checks and the existing delisting pipeline. No API key is required; the server is read-only.
 
@@ -20,13 +20,13 @@ The client should call:
 }
 ```
 
-The response contains active matching jobs with `source.officialUrl`, `source.publishedAt`, and `source.firstSeenAt`. If `dateFilter.coverage` is `partial`, the agent must say the scan was incomplete rather than claiming these are all matching jobs.
+The response contains active matching jobs with `source.officialUrl`, `source.publishedAt`, `source.firstSeenAt`, and `siteUrl` (the job's page on Ruyuejian, to show next to the official URL). If `dateFilter.coverage` is `partial`, the agent must say the scan was incomplete rather than claiming these are all matching jobs.
 
 ## Clients
 
 Two transports are available and share one tool surface and data contract:
 
-- **Remote Streamable HTTP (recommended)** — zero install, no Node.js, no cold-start download. Point your client at the hosted endpoint.
+- **Remote Streamable HTTP (recommended)** — zero install, no Node.js, no cold-start download. Point your client at the hosted endpoint, which is live in production.
 - **Local stdio** — fallback for clients that only accept a local command, or for offline / self-hosted use.
 
 ### Remote Streamable HTTP (recommended)
@@ -52,9 +52,22 @@ Claude Code:
 claude mcp add --transport http ruyuejian-jobs https://www.ruyuejian.com/api/mcp
 ```
 
+Codex (OpenAI) — the Codex CLI and the IDE extension share `~/.codex/config.toml`:
+
+```toml
+[mcp_servers.ruyuejian-jobs]
+url = "https://www.ruyuejian.com/api/mcp"
+```
+
+Command-line equivalent:
+
+```bash
+codex mcp add ruyuejian-jobs --url https://www.ruyuejian.com/api/mcp
+```
+
 The hosted endpoint is public, read-only and rate-limited per IP. If the operator enabled a bearer token, send `Authorization: Bearer <token>`.
 
-> The hosted endpoint goes live with the gated production deployment (see [PUBLISHING.md](./PUBLISHING.md)). Until it is deployed, self-host the HTTP server (below) or use the local stdio package.
+> The hosted endpoint is live in production and is the recommended (remote-first) transport. Any change to it is a production deployment and goes through the project's gated release process (see [PUBLISHING.md](./PUBLISHING.md)); self-hosting the HTTP server (below) and the local stdio package remain available as alternatives.
 
 ### Local stdio (fallback)
 
@@ -117,7 +130,7 @@ Use short title keywords such as `AI 产品经理`, not a full natural-language 
 
 The durable contract is the versioned JSON returned by the tools; MCP is only its transport. Every response has:
 
-- `contractVersion`: currently `1.0.0`.
+- `contractVersion`: currently `1.1.0`. Changes within v1 are additive: `1.1.0` only adds the optional `siteUrl` field, so consumers written against `1.0.0` keep working.
 - `status`: `ok`, `no_results`, or `error`.
 - `data`: tool-specific structured data, or `null` on failure.
 - `meta`: retrieval time, `company_official_career_pages`, and `daily` refresh semantics.
@@ -128,6 +141,7 @@ The durable contract is the versioned JSON returned by the tools; MCP is only it
 ### Provenance and time
 
 - `source.officialUrl` is an HTTP(S) official-career-page link, or `null`. Agents must never invent a replacement URL.
+- `siteUrl` is the record's own page on Ruyuejian: `https://www.ruyuejian.com/job/{id}` for every job returned by `search_jobs` and `get_job_detail`, and `https://www.ruyuejian.com/company/{slug}` for every company returned by `list_companies`. It is derived only from a canonical UUID / slug and is omitted otherwise, never invented. `agentInstructions` require agents to show it next to `source.officialUrl`; `officialUrl` remains the primary source.
 - `source.publishedAt` is the publication time supplied by the official source, or `null`.
 - `source.firstSeenAt` is when Ruyuejian first observed the job; it is not represented as the official publication time.
 - `urlDowngradedToListing=true` means the source leads to an official listing page rather than a reliable job-detail page.
@@ -156,7 +170,7 @@ Upstream timeout, HTTP 429/5xx, invalid responses, and local rate limiting retur
 
 Set `RUYUEJIAN_MCP_TELEMETRY=1` to emit one structured JSON event per tool call to stderr. Events contain tool name, status, reason/error code, result counts, date coverage and duration; they deliberately exclude raw queries, job IDs, descriptions and source URLs. This is local, opt-in telemetry—nothing is transmitted to Ruyuejian by the package.
 
-Run `npm run eval:live` after each schema or mapping change. It performs read-only production calls through a real MCP client and asserts search, detail, companies, recent-date coverage and campus-timeline contracts.
+Run `npm run eval:live` after each schema or mapping change. It performs read-only production calls through a real MCP client and asserts search, detail, companies (including `siteUrl` derivation), recent-date coverage and campus-timeline contracts.
 
 ## Development
 
@@ -172,7 +186,7 @@ Maintainers: see [PUBLISHING.md](./PUBLISHING.md) for npm, Official Registry, di
 
 ## 中文说明
 
-如约见岗位数据全部来自公司官方招聘页，由 Scrapy + Playwright 采集，并非第三方岗位聚合。每条结果尽可能保留官网原始链接、官网发布时间与首次收录时间；数据按日刷新，**不得宣称实时**。空结果、部分日期覆盖和上游故障都有独立机器可读状态，Agent 不得编造岗位、日期或链接。
+如约见岗位数据全部来自公司官方招聘页，由 Scrapy + Playwright 采集，并非第三方岗位聚合。每条结果尽可能保留官网原始链接、官网发布时间与首次收录时间，并附带 `siteUrl`（该岗位 / 公司在如约见的站内页面链接）；数据按日刷新，**不得宣称实时**。空结果、部分日期覆盖和上游故障都有独立机器可读状态，Agent 不得编造岗位、日期或链接。`agentInstructions` 要求把 `siteUrl` 与官网链接并列展示，官网链接仍是首要来源。
 
 **国内访问**：本仓库的权威源是 GitHub（`github.com/aaron20032/ruyuejian-jobs-mcp`）。若访问 GitHub 较慢，可用只读镜像 `gitee.com/mindisland_1_0/ruyuejian-jobs-mcp` 浏览与克隆代码；镜像由 GitHub 单向同步，**Issue、PR 与代码提交请一律提到 GitHub**，在镜像仓的提交会被同步覆盖。
 
@@ -195,7 +209,7 @@ Claude Code 用户执行：
 claude mcp add --transport http ruyuejian-jobs https://www.ruyuejian.com/api/mcp
 ```
 
-> 托管端点随受门禁约束的生产部署上线（见 [PUBLISHING.md](./PUBLISHING.md)）；上线前可自托管 HTTP 服务（见上文 Self-hosting）或改用本地 stdio 包。
+> 托管端点已在生产运行（远程优先）。对它的任何变更仍属生产发版，走项目的发版门禁（见 [PUBLISHING.md](./PUBLISHING.md)）；需要离线 / 自托管时可自建 HTTP 服务（见上文 Self-hosting）或改用本地 stdio 包。
 
 **本地 stdio（兜底）**：需要 Node.js 20 或更高版本，适用于只接受本地命令的客户端或离线/自托管场景：
 
@@ -231,7 +245,7 @@ claude mcp add ruyuejian-jobs -- npx -y ruyuejian-jobs-mcp
 | Marvis（腾讯应用宝） | 工具箱 → 连接（MCP/CLI）→ 我的连接 → 自定义连接；传输类型以客户端表单为准 |
 | QClaw（腾讯电脑管家） | 设置或对话内配置；OpenClaw 系，`~/.openclaw/openclaw.json` 的 `mcpServers`（type: stdio）或 `openclaw mcp add` |
 | DeepSeek Harness | **不读 `mcpServers` JSON**：在 `~/.dsh/cordis.patch.yml` 用内置插件 `@deepseek-ai/dsh-mcp-client` 声明本服务（transport: stdio，command: npx，args: `["-y","ruyuejian-jobs-mcp"]`），YAML 结构以其官方文档为准 |
-| 百度搭子（DuMate） | 官方仅支持远程 streamableHttp/SSE 型 MCP——**用远程 URL 接入**（`https://www.ruyuejian.com/api/mcp`，托管端点上线后生效），本地 stdio 包不适用 |
+| 百度搭子（DuMate） | 官方仅支持远程 streamableHttp/SSE 型 MCP——**用远程 URL 接入**（`https://www.ruyuejian.com/api/mcp`，托管端点已在生产运行），本地 stdio 包不适用 |
 | 纳米 Work（360） | 内置 MCP/连接器生态；自定义本地 stdio 入口未见公开文档，**待验证** |
 | 金山灵犀（WPS 灵犀专业版） | 设置 → 连接器管理 → 自定义连接器，传输模式选 STDIO；配置文件加密，只能走 UI 表单 |
 | KroWork（快手） | 未见公开自定义 MCP 入口，**待验证** |
@@ -264,6 +278,7 @@ WorkBuddy 守护进程对 stdio 服务的 initialize 探针是**固定 30 秒超
 | 客户端 | 接入方式 |
 | --- | --- |
 | Qoder / Qoder CN（阿里） | 终端执行下方命令，或在 MCP 设置中粘贴 `mcpServers` JSON |
+| Codex（OpenAI） | Codex CLI 与 IDE 扩展共用 `~/.codex/config.toml`；远程服务写法：`[mcp_servers.ruyuejian-jobs]` 段下加 `url = "https://www.ruyuejian.com/api/mcp"`；命令行等价：`codex mcp add ruyuejian-jobs --url https://www.ruyuejian.com/api/mcp` |
 | TRAE（字节，含原豆包 MarsCode 插件） | MCP 设置页添加 stdio 类型服务，粘贴 `mcpServers` JSON；MarsCode 品牌已并入 TRAE，按 TRAE 入口接入 |
 | CodeBuddy（腾讯） | IDE 右上角 MCP 面板 → 手工粘贴 `mcpServers` JSON；CLI 版（CodeBuddy Code）用项目 `.mcp.json` |
 | 文心快码 Comate（百度） | 插件「···」→ MCP → 手动配置；项目级 `.comate/mcp.json` 或全局 `~/.comate/mcp.json` |
