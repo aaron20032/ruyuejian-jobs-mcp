@@ -18,6 +18,8 @@ npm pack --dry-run
 
 每次发布必须同步**五处**版本常量（2026-11-22 实测，原写「三处」不全）：`package.json`、`package-lock.json`（root 与 `packages[""]` 两处）、`server.json`（`version` 与 `packages[0].version` 两处），以及源码里的 `src/server.ts`（`McpServer` 的 `serverInfo.version`）与 `src/api.ts`（`User-Agent` 串，`test/api.test.ts` 有对应断言需同改）。漏改后两处的后果是：发布出去的新版本在 MCP `initialize` 响应里仍自报旧版本号——客户端排障时最先读的就是这个字段。`server.json.name` 与 `package.json.mcpName` 已固定为 `com.ruyuejian/ruyuejian-jobs-mcp`，不要改名，否则会变成另一个 Registry 条目。`server.json` 另含 `websiteUrl`（`https://www.ruyuejian.com/mcp`）与 `icons`（站内 192/512 PNG）——这是 Registry 及其下游目录（Glama、mcp.so、MCP Market 等按 Registry 拉数的站点）回链官网的唯一通道，**勿删、勿改成 GitHub 或镜像地址**。
 
+**品牌自我介绍四处同源（GEO 实体对齐，2026-12-05 起）**：① 本文件所在仓库的 `README.md`（首段 `About the publisher` + `Links` 的 profile 链接 + 中文说明段）；② 站内 `frontend/public/llms.txt`（手写）；③ `frontend/public/llms-full.txt`（由 `frontend/scripts/generate-llms-full.mjs` 的 `BRAND_INTRO` 生成，**改产物必须改脚本再重跑**）；④ GitHub 账号 `github.com/aaron20032` 的 name/bio（站内 Organization JSON-LD 的 `sameAs` 已收该地址）。四处必须同时出现：中文名「如约见」+ 英文名 `Ruyuejian` + 域名 + 定位句「AI 求职与职场成长平台」+ 品牌消歧（与如约出行/同城约见无关）；品类定位句以站内为准，不得在任一处换成「招聘数据工具」类异名，否则 AI 引擎会判成两个实体。**改 README 只能随新版本重发**——npm 页面 README 从最新发布 tarball 渲染、无原地编辑入口，纯文档补丁也要升号。
+
 ## 1. 建立独立公开仓库并发布 npm
 
 不要把招聘主仓库整体公开。本目录是独立、无凭证、只读调用的公开包。
@@ -288,8 +290,8 @@ curl "https://registry.modelcontextprotocol.io/v0.1/servers?search=com.ruyuejian
 3. 连续打满限流后出现 429 + `Retry-After`；若启用 Bearer，无 token 返 401。
 4. `server.json` 的 `remotes[0].url`（`https://www.ruyuejian.com/api/mcp`）与实际一致；npm/Registry 发布时回读确认远程条目生效。
 5. 站内 `/mcp` 页的接入口径已随前端改动切远程优先（含 stdio 兜底 tab）——须与 nginx location 同一次发版生效，勿在 location 未加时单独放前端页面（会宣传一个 404 端点）。`llms.txt`/`llms-full.txt` 的 MCP 段落应补远程端点口径：端点已上线，发版时核对线上文件是否已带远程 URL，未带则随该次发版补齐（此前「端点未上线前不改」的约束已解除）。
-6. backend `[JobsQuota]` 日志中 `ua=ruyuejian-jobs-mcp/<版本>`（0.2.2 起；旧客户端仍报自己的版本，如 0.1.4）的行 `subject=ip:<调用方真实 IP>`，托管调用不再出现 `subject=ip:172.20.0.7`（重现 = 透传未生效：旧镜像或 `RUYUEJIAN_MCP_TRUST_PROXY` 未开）。
-7. 曝光与配额口径（0.2.2 起随 mcp 镜像同批发版）：返回的 `siteUrl` 带 `?utm_source=mcp_hosted`；匿名额度用尽时 `error.code=REGISTRATION_REQUIRED` 且带 `error.registerUrl`，拒绝名单命中为 `ACCESS_DENIED`（`retryable:false`）；`initialize` 返回的 `instructions` 含 Ruyuejian 品牌与来源口径。nginx/DSN 无需改动。
+6. backend `[JobsQuota]` 日志中 `ua=ruyuejian-jobs-mcp/<镜像构建时的 mcp/ 版本>`（功能口径自 0.2.2 起；旧客户端仍报自己的版本，如 0.1.4）的行 `subject=ip:<调用方真实 IP>`，托管调用不再出现 `subject=ip:172.20.0.7`（重现 = 透传未生效：旧镜像或 `RUYUEJIAN_MCP_TRUST_PROXY` 未开）。
+7. 曝光与配额口径（自 0.2.2 起，随 mcp 镜像发版生效）：返回的 `siteUrl` 带 `?utm_source=mcp_hosted`；匿名额度用尽时 `error.code=REGISTRATION_REQUIRED` 且带 `error.registerUrl`，拒绝名单命中为 `ACCESS_DENIED`（`retryable:false`）；`initialize` 返回的 `instructions` 含 Ruyuejian 品牌与来源口径。nginx/DSN 无需改动。
 
 **灰度纪律**：先小范围验证滥用面与限流有效性（盯 `/api/mcp` 的 429 率与上游桶命中），再对外推广远程 URL；宁可暂缓放量，也不要让一个随时可能因滥用被迫下线的端点损伤已接入用户的信任。回滚：nginx 删 location 即断外路（容器可留），server.json `remotes` 随下次 npm 发布移除。
 

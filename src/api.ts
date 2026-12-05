@@ -223,7 +223,7 @@ export class JobsApi implements JobsGateway {
       const response = await this.fetchImpl(url, {
         headers: {
           Accept: 'application/json',
-          'User-Agent': 'ruyuejian-jobs-mcp/0.2.2',
+          'User-Agent': 'ruyuejian-jobs-mcp/0.2.3',
           // The jobs API trusts exactly one proxy hop (this process), so one entry is the whole chain.
           ...(ctx?.clientIp ? { 'X-Forwarded-For': ctx.clientIp } : {}),
         },

@@ -3,7 +3,7 @@
   "name": "com.ruyuejian/ruyuejian-jobs-mcp",
   "title": "Ruyuejian Jobs",
   "description": "Search China tech jobs from official career pages with source URLs and daily refresh.",
-  "version": "0.2.2",
+  "version": "0.2.3",
   "websiteUrl": "https://www.ruyuejian.com/mcp",
   "icons": [
     {
@@ -33,7 +33,7 @@
       "registryType": "npm",
       "registryBaseUrl": "https://registry.npmjs.org",
       "identifier": "ruyuejian-jobs-mcp",
-      "version": "0.2.2",
+      "version": "0.2.3",
       "runtimeHint": "npx",
       "transport": {
         "type": "stdio"
