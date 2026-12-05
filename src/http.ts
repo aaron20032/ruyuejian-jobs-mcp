@@ -9,11 +9,15 @@
  * Mode: stateless. Every POST gets a fresh McpServer + transport bound to a single
  * shared JobsApi gateway. Read-only tools carry no session state, so this scales
  * horizontally without sticky sessions. The shared gateway keeps api.ts's upstream
- * budget (30 req/min) meaningful across all clients of this process.
+ * budget meaningful across all clients of this process (RUYUEJIAN_MCP_UPSTREAM_RATE_LIMIT,
+ * default 30/min).
  *
  * Edge defenses (the local stdio bucket cannot isolate clients on a public endpoint):
  *   - per-IP sliding-window rate limit (server-side, enforced before any tool work; keyed on
  *     proxy-written X-Real-IP / right-most XFF, never the spoofable left-most XFF entry)
+ *   - signed channels (directory platforms whose gateway shares one egress IP): their own
+ *     per-channel budget instead of the per-IP one, their own upstream quota tier, and
+ *     utm_source=mcp_<name> on siteUrl links (see channels.ts)
  *   - optional bearer token (RUYUEJIAN_MCP_HTTP_TOKEN); unset = public read-only
  *   - narrow scraper User-Agent block, consistent with the project's crawler stance
  *   - the same proxy-verified IP is relayed to the jobs API as the only X-Forwarded-For entry,
@@ -28,7 +32,8 @@ import { isIP } from 'node:net';
 import { pathToFileURL } from 'node:url';
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
 import { DEFAULT_API_BASE_URL, JobsApi, withClientIp, type JobsGateway } from './api.js';
-import { setMcpSurface } from './contract.js';
+import { setMcpSurface, withMcpSurface } from './contract.js';
+import { parseChannelConfig, resolveChannelCredential } from './channels.js';
 import { createJobsMcpServer } from './server.js';
 import { createRateLimiter } from './rateLimit.js';
 
@@ -43,6 +48,15 @@ export interface HttpServerOptions {
   token?: string;
   /** Per-IP requests allowed per minute. Default 60. */
   rateLimitPerMinute?: number;
+  /**
+   * Authorized downstream channels (name -> secret). Empty disables channel credentials. A valid channel
+   * gets its own edge budget instead of the per-IP one, which a platform gateway would exhaust instantly.
+   */
+  channels?: Map<string, string>;
+  /** Per-channel requests allowed per minute. Default 150. */
+  channelRateLimitPerMinute?: number;
+  /** Upstream calls per minute for the shared gateway. Defaults to RUYUEJIAN_MCP_UPSTREAM_RATE_LIMIT / 30. */
+  upstreamRateLimitPerMinute?: number;
   /** Block obvious scraper User-Agents. Default true. */
   blockBots?: boolean;
   /**
@@ -115,16 +129,26 @@ function forwardableClientIp(req: IncomingMessage, trustProxy: boolean): string 
  * gateway and tight limits, and so an operator can embed it behind their own proxy.
  */
 export function createJobsHttpServer(options: HttpServerOptions = {}): Server {
-  // Every request served here is the hosted surface; siteUrl links carry utm_source=mcp_hosted so the
-  // channel dashboard can separate remote clients from the local npm package (mcp_stdio).
+  // Default surface for hosted traffic; authorized channel requests override it per request (see handle).
   setMcpSurface('hosted');
-  const gateway = options.gateway ?? new JobsApi();
+  const gateway = options.gateway ?? new JobsApi(
+    process.env.RUYUEJIAN_API_BASE_URL || DEFAULT_API_BASE_URL,
+    fetch,
+    Date.now,
+    options.upstreamRateLimitPerMinute,
+  );
   const path = options.path ?? '/mcp';
   const token = options.token;
   const blockBots = options.blockBots ?? true;
   const trustProxy = options.trustProxy ?? false;
+  const channels = options.channels ?? parseChannelConfig(process.env.RUYUEJIAN_MCP_CHANNELS);
   const limiter = createRateLimiter({
     limit: options.rateLimitPerMinute ?? 60,
+    windowMs: 60_000,
+    now: options.now,
+  });
+  const channelLimiter = createRateLimiter({
+    limit: options.channelRateLimitPerMinute ?? 150,
     windowMs: 60_000,
     now: options.now,
   });
@@ -161,8 +185,12 @@ export function createJobsHttpServer(options: HttpServerOptions = {}): Server {
       return;
     }
 
+    // A signed channel is a vetted platform; its gateway UA is not a scraper signal, so the UA block only
+    // applies to unidentified callers.
+    const channel = resolveChannelCredential(req.headers, url, channels);
+
     const ua = req.headers['user-agent'] ?? '';
-    if (blockBots && BOT_UA.test(ua)) {
+    if (blockBots && !channel && BOT_UA.test(ua)) {
       sendJson(res, 403, { error: 'forbidden', message: 'Automated scraping clients are not permitted on this endpoint.' });
       return;
     }
@@ -177,22 +205,28 @@ export function createJobsHttpServer(options: HttpServerOptions = {}): Server {
     }
 
     const ip = clientIp(req, trustProxy);
-    const verdict = limiter.check(ip);
+    // Channel traffic is bucketed by channel name, not by the gateway IP shared by all of its users.
+    const verdict = channel ? channelLimiter.check(channel.name) : limiter.check(ip);
     if (!verdict.allowed) {
       const retryAfterSeconds = Math.ceil(verdict.retryAfterMs / 1000);
-      sendJson(res, 429, { error: 'rate_limited', message: 'Per-IP request budget exhausted; retry later.' }, { 'Retry-After': String(retryAfterSeconds) });
+      const message = channel
+        ? 'Channel request budget exhausted; retry later.'
+        : 'Per-IP request budget exhausted; retry later.';
+      sendJson(res, 429, { error: 'rate_limited', message }, { 'Retry-After': String(retryAfterSeconds) });
       return;
     }
 
     // Stateless: a fresh server + transport per request, sharing the upstream gateway.
-    const mcp = createJobsMcpServer(withClientIp(gateway, forwardableClientIp(req, trustProxy)));
+    const mcp = createJobsMcpServer(withClientIp(gateway, forwardableClientIp(req, trustProxy), channel ?? undefined));
     const transport = new StreamableHTTPServerTransport({ sessionIdGenerator: undefined, enableJsonResponse: true });
     res.on('close', () => {
       void transport.close();
       void mcp.close();
     });
-    await mcp.connect(transport);
-    await transport.handleRequest(req, res);
+    await withMcpSurface({ surface: 'hosted', channel: channel?.name ?? null }, async () => {
+      await mcp.connect(transport);
+      await transport.handleRequest(req, res);
+    });
   }
 }
 
@@ -203,12 +237,20 @@ export function startFromEnv(env: NodeJS.ProcessEnv = process.env): Server {
   const host = env.RUYUEJIAN_MCP_HTTP_HOST ?? '127.0.0.1';
   const path = env.RUYUEJIAN_MCP_HTTP_PATH ?? '/mcp';
   const rateLimitPerMinute = Number(env.RUYUEJIAN_MCP_HTTP_RATE_LIMIT ?? 60);
+  const channels = parseChannelConfig(env.RUYUEJIAN_MCP_CHANNELS);
+  const channelRateLimitPerMinute = Number(env.RUYUEJIAN_MCP_HTTP_CHANNEL_RATE_LIMIT ?? 150);
+  const upstreamRateLimitPerMinute = Number(env.RUYUEJIAN_MCP_UPSTREAM_RATE_LIMIT ?? 0);
   const server = createJobsHttpServer({
     host,
     port,
     path,
     token: env.RUYUEJIAN_MCP_HTTP_TOKEN || undefined,
     rateLimitPerMinute: Number.isFinite(rateLimitPerMinute) && rateLimitPerMinute > 0 ? rateLimitPerMinute : 60,
+    channels,
+    channelRateLimitPerMinute:
+      Number.isFinite(channelRateLimitPerMinute) && channelRateLimitPerMinute > 0 ? channelRateLimitPerMinute : 150,
+    upstreamRateLimitPerMinute:
+      Number.isFinite(upstreamRateLimitPerMinute) && upstreamRateLimitPerMinute > 0 ? upstreamRateLimitPerMinute : undefined,
     blockBots: env.RUYUEJIAN_MCP_BLOCK_BOTS !== '0',
     trustProxy: env.RUYUEJIAN_MCP_TRUST_PROXY === '1',
     logger,
@@ -221,6 +263,8 @@ export function startFromEnv(env: NodeJS.ProcessEnv = process.env): Server {
       path,
       auth: env.RUYUEJIAN_MCP_HTTP_TOKEN ? 'bearer' : 'public',
       rateLimitPerMinute,
+      channels: [...channels.keys()],
+      channelRateLimitPerMinute,
       upstream: env.RUYUEJIAN_API_BASE_URL ?? DEFAULT_API_BASE_URL,
     }));
   });

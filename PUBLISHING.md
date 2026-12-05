@@ -246,6 +246,111 @@ curl "https://registry.modelcontextprotocol.io/v0.1/servers?search=com.ruyuejian
 
 当天回复留言；高频接入问题沉淀回 README。README 改动走主仓库提交 → 公开仓 subtree split + merge 同步（见 1b 节），Gitee 镜像同批同步。
 
+## 3c. 百度 MCP World（分发范围含「百度其他场景调用」）
+
+2026-12-05 提交时勾选了「支持在百度其他场景调用」。平台网关会把**所有百度用户的调用从少数出口 IP 发出**，按 IP 计的话整渠道共享一个桶：MCP 边缘 60 次/分钟、后端匿名档 1000 请求 / 6000 行/日，审核与放量都会 429。为此上线了「授权渠道档」：
+
+**提交配置（配置信息不对外展示，可放密钥）**
+
+- 类型：流式传输的 HTTP（streamablehttp）
+- URL：`https://www.ruyuejian.com/api/mcp`
+- 请求头（每行一个）：
+  ```
+  Accept=application/json, text/event-stream
+  X-Ruyuejian-Channel=baidu
+  X-Ruyuejian-Channel-Key=<channel secret>
+  ```
+- URL 参数（单条兜底形式，平台只接受一个 key=value 时用）：`ch=baidu.<channel secret>`
+- 鉴权参数两栏留空（渠道密钥走上面的头/参数，不走 Bearer）
+
+**上线前置配置（缺一即回落匿名档）**
+
+- 服务器 `.env.prod` + `~/docker-compose.prod.yml`（分叉副本）：
+  - mcp 服务：`MCP_CHANNELS=baidu:<secret>`、`RUYUEJIAN_MCP_HTTP_CHANNEL_RATE_LIMIT`（默认 150）、`RUYUEJIAN_MCP_UPSTREAM_RATE_LIMIT`（默认 180）
+  - backend 服务：`JOBS_QUOTA_CHANNEL_KEYS=baidu:<secret>`（与 mcp 侧同值）
+- nginx（仓库 `frontend/nginx.conf` 与服务器 `~/nginx.conf` 双边）：`location /api/` 内已加
+  `proxy_set_header X-Ruyuejian-Channel "";` 与 `...-Key "";`——外部经 nginx 伪造该头会被剥离；
+  mcp 容器直连 `http://backend:3000/api` 不经 nginx，故头能到达后端。
+- backend 迁移 `20261205190000_seed_jobs_quota_channel_settings` 随启动执行，缺行时用代码缺省值。
+
+**渠道档语义**
+
+- MCP 边缘：签名渠道按渠道桶限流（不再按出口 IP），且不受窄爬虫 UA 拦截（平台网关 UA 不可控）。
+- 后端：主体 `ch:<name>`，独立 rpm / 每日请求数 / 每日行数（默认 120 / 10000 / 100000），**不做 /24 聚合**、不落匿名档；凭据无效一律回落普通 IP 口径，伪造凭据不会放宽。
+- 归因：渠道调用的 siteUrl 带 `utm_source=mcp_<name>`（如 `mcp_baidu`），渠道后台单列 MCP 桶。
+- 额度用尽返回 `JOBS_CHANNEL_QUOTA_EXCEEDED`（MCP 侧映射为非重试错误），**不带注册引导**——平台不能登录。
+
+**验收（发版后）**
+
+1. `curl -X POST https://www.ruyuejian.com/api/mcp -H 'X-Ruyuejian-Channel: baidu' -H 'X-Ruyuejian-Channel-Key: <secret>' ...` 能 `initialize`，且 `search_jobs` 返回的 siteUrl 含 `utm_source=mcp_baidu`。
+2. 后端日志出现 `[JobsQuota] ... tier=channel channel=baidu subject=ch:baidu`。两种异常要分清：
+   - 见 `渠道凭据无效，已按匿名口径处理`（每渠道名 10 分钟一条）：平台**带了**凭据但两侧密钥不一致，或 backend 漏配 `JOBS_QUOTA_CHANNEL_KEYS`；
+   - 只有 `tier=anon` + 网关 IP、且无上述告警：平台**没转发**渠道头/参数，需回头检查提交配置或与平台确认。
+3. 百度审核若报 406，确认请求头带 `Accept`；若报 403，确认密钥两侧一致。
+
+**熔断与调参（均无需重建镜像）**
+
+- 降额/提额：管理后台或 SQL 改 `jobs_quota_channel_*` 四个设置行（rpm / 请求数 / 行数）。
+- 熔断：`jobs_quota_channel_enabled=0`（秒级生效，渠道返回非重试 429）；或把网关 IP 写入 `jobs:deny_ips`（拒绝名单对渠道照常生效）。
+- 全量回滚：`jobs_quota_mode=off`（渠道与匿名档一起失效）。
+- 渠道密钥轮换：两侧 env 同改后重建 mcp/backend 容器（发版门禁内）。
+
+**判读纪律**
+
+- 百度网关出口 IP 会被 `spider-stats.sh` 的「只打 API 零 HTML」段列为候选，**人工复核时必须剔除**，勿写入拒绝名单。
+- 渠道放量优先看 `[JobsQuota] channel=baidu` 的请求/行数曲线与 MCP 429 率，再看 `utm_source=mcp_baidu` 的落地转化。
+
+## 3d. Higress 官方 Hub（mcp.higress.ai）
+
+流程依据官方 Issue #2113：准备 OpenAPI 文档 → `openapi-to-mcp` 生成 YAML → 写双语 README → PR 到 `plugins/wasm-go/mcp-servers/<name>/`；审核合并后 1 天内上线，全球用户可在 mcp.higress.ai 取接入地址。产物在 `mcp/higress/mcp-ruyuejian-jobs/`（`api.json` / `mcp-server.yaml` / `README.md` / `README_ZH.md`，目录结构与 `mcp-jd-hot-words`、`mcp-bravesearch` 一致）。
+
+**与其他目录的根本差异：Higress Hub 走 REST-to-MCP**，工具由 Higress 网关直接打公开接口 `/api/jobs/*`，**不经过我方 `/api/mcp`**。后果三条：
+
+1. 没有我方数据契约的 envelope（`contractVersion` / `status` / `meta` / `agentInstructions`），`postedWithinDays` 这类客户端补算也不存在。来源声明、空结果语义、禁止编造、额度错误码全部写进 tool description 与 `responseTemplate` 渲染文本（收口版已逐条内置）。
+2. **默认拿不到授权渠道档**：`X-Ruyuejian-Channel*` 在 `location /api/` 被 nginx 剥离（防外部伪造），`ch=<name>.<secret>` 查询参数形式后端并不存在（只在 mcp 包内解析）。故未做下面「渠道档落地」前，Hub 出口 IP 只能按匿名档计（1000 请求 / 6000 行/日、rpm 60，匿名 IPv4 还叠 /24 聚合 9000 行/日），**整渠道共用一个桶**，放量必 429。
+3. 归因靠链接：REST 不返回 `siteUrl`，由 `responseTemplate` 拼 `https://www.ruyuejian.com/job/{id}?utm_source=mcp_higress`（`channelClassifier` 按 `utm:mcp` 前缀归「MCP」桶，零后端改动）。
+
+**日志形态判读（三条互不替代）**：`subject=ip:<Hub 出口 IP>` = Higress Hub 直连 REST；`subject=ip:172.20.0.7` = 我方托管 `/api/mcp` 共享桶；UA `ruyuejian-jobs-mcp/*` = stdio/托管 MCP 包。Hub 上线后先看 Hub 出口 IP 的 `/api/jobs/*` QPS 与 429 率，再按阶梯处置。
+
+**渠道档落地方案（2026-12-05 拍板，替代「先按匿名档观察」）**：
+
+- YAML 四个工具都带 `X-Ruyuejian-Channel: {{.config.channel}}` 与 `X-Ruyuejian-Channel-Key: {{.config.channelKey}}`，`server.config` 预置 `channel: higress`、`channelKey: ""`。**密钥值不入库**——公开仓库里只留占位，真实值走 Higress 平台侧配置。
+- 生效前置（缺任一即回落匿名档，功能与审核都不受影响）：
+  1. backend `.env.prod` + 服务器 compose 分叉副本加 `JOBS_QUOTA_CHANNEL_KEYS=higress:<secret>`（≥16 位随机），重启 backend 容器；
+  2. nginx 双边（仓库 `frontend/nginx.conf` 与服务器 `~/nginx.conf`）把 `location /api/` 现有的两行 `proxy_set_header X-Ruyuejian-Channel* "";` 改成**按 Hub 出口 IP 条件放行**：`geo $hub_egress { ... }` + `map` 出通道名/密钥两个变量，非 Hub 来源仍置空。这样外部伪造照旧被剥，密钥即便随公开仓库外泄也只在 Hub 出口生效；
+  3. 把 `<secret>` 交给 Higress 维护者填进平台侧配置（PR 正文注明「`config.channelKey` 由如约见提供，用户无需填写」）；若他们只读仓库 YAML，则合并后追加一次小 PR 补值。
+- **顺序**：PR 先以 `channelKey: ""` 提交（合并即上线，回落匿名档不影响试用）→ 上线后从 nginx 访问日志取 Hub 真实出口 IP（网关 UA 实测 `envoy` / 空 UA / `curl` 均返回 200，不被现有 UA 拒绝名单挡）→ 再做上面 1–3。**第 1、2 步属生产改动，必须等用户下达含「请将最新项目部署到腾讯云服务器」的完整发版指令**，nginx 侧另按双边分叉规范最小增量 + `nginx -t` + reload。
+- 兜底：若 Higress 侧无法承载密钥，退回「Hub 出口 IP 写入 Redis `jobs:quota:engine_ips`」豁免（秒级生效与回滚，代价是这些 IP 对本接口无限额，须先确认出口 IP 固定且不与其他租户共享）。
+- 验证：backend 日志出现 `[JobsQuota] ... tier=channel channel=higress subject=ch:higress`；若仍是 `tier=anon` + 网关 IP，说明头被 nginx 剥离或两侧密钥不一致。额度耗尽返回 `JOBS_CHANNEL_QUOTA_EXCEEDED`（不带注册引导），渲染文本的 `errorResponseTemplate` 已能原样转述。
+
+**生成与收口**：本机无 Go，走 Docker（`MSYS_NO_PATHCONV=1` 必带）：
+
+```bash
+MSYS_NO_PATHCONV=1 docker run --rm \
+  -v "C:/Users/yangl/Documents/ruyuejian/mcp/higress:/work" \
+  -e GOPROXY=https://goproxy.cn,direct golang:1.24-alpine \
+  sh -c "go install github.com/higress-group/openapi-to-mcpserver/cmd/openapi-to-mcp@latest \
+    && /go/bin/openapi-to-mcp --input /work/mcp-ruyuejian-jobs/api.json \
+       --output /work/openapi-to-mcp.generated.yaml --server-name ruyuejian-jobs --validate"
+```
+
+生成物 `mcp/higress/openapi-to-mcp.generated.yaml` 保留作对照，**不随 PR 提交**：它用 `responseTemplate.prependBody` 直出原始 JSON，会把内部字段（`source: "crawler"`、`view_count`、门店级 `locations` 数组）整包喂给模型，且 `outputSchema` 会让 Higress 把原始 JSON 当 `structuredContent` 原样回传。收口版一律改成受控 `responseTemplate.body` 渲染并删掉 `outputSchema`，同时补 `errorResponseTemplate`（非 2xx 走它，否则 Hub 会把整段 429 body 丢给模型）。
+
+**改 YAML 必须过渲染校验**：模板只在运行时报错，且 `prependBody`→`body` 属结构性改动。用 Higress 同款 `github.com/higress-group/gjson_template` 对真实响应离线渲染（临时 Go 模块，yaml → 每个 tool 的 `responseTemplate.body` / `errorResponseTemplate` 逐一 Execute），断言零 PARSE/EXECUTE 错误，并覆盖空结果、429、时间线未收录三条分支（2026-12-05 首轮：4 工具 × 8 组样本全通过，611KB 原始响应渲染成 2.5KB 文本）。
+
+**提交前已生产实证的接口事实（勿再猜）**：
+
+- 空字符串参数无害：`job_title=` / `location=` / `company_name=` / `recruitment_type=` 在后端按 falsy 忽略，模型传空不会把结果打成 0（实测同条件带空参与不带均为 10162 条）。
+- `recruitment_type` 在 REST 侧是**原值等值查询**，库里只有 `social|campus`；`intern→campus` 映射只发生在我方 MCP 包内，**Hub 工具面不得出现 `intern` 取值**。
+- `/jobs/companies` 无 `limit`（全量返回，实测 1059 家 / 611KB，瑞幸单家 `locations` 6974 项），渲染侧截前 15 家、每企业地点截 8 处并注「等 N 处」；**不要退回直出 JSON**。
+- `/jobs/list` 的 `total` 是全量命中数（无筛选时 ≈29.7 万），渲染文本已区分「total」与「本页条数」。
+- `campus-timeline` 的 `timeline` 当前 0 行（`campus_recruit_timelines` 按 `recruit_year` 取当年，2027 届批次尚未录入），工具描述与渲染已按「暂未收录 + 回落到近期校招岗位」处理，勿当接口故障。
+- 匿名档 `jobs_quota_mode` 生产为 `enforce`（2026-11-25 起），Hub 上线后出现 429 属预期。
+
+**PR 与后续**：Fork `higress-group/higress` → 分支加目录 `plugins/wasm-go/mcp-servers/mcp-ruyuejian-jobs/`（四个文件）→ 向 `main` 发 PR。标题 `Add ruyuejian-jobs MCP server`；正文写明只读、无 API key、四个工具、数据来源与按日刷新口径、`config.channel/channelKey` 是如约见自配的渠道标识（用户无需填写）、`api.json` 为底层接口文档、`mcp-server.yaml` 由 openapi-to-mcp 生成后按官方文档做了渲染收口。**Hub 上线前不要往 `mcp/README.md` 的 Links 加地址**（与 4b 节同规矩：未生效不外露）；上线后再补一行 `Higress Hub: https://mcp.higress.ai/`。
+
+**上线后验收**：① 在 mcp.higress.ai 取接入地址，用真实客户端跑 `search_jobs(job_title=算法, location=上海)`，确认拿到渲染文本而非原始 JSON、链接带 `utm_source=mcp_higress`；② 跑一次空结果与一次超额度场景，确认模型转述的是「无匹配岗位 / 额度用尽可注册」而不是改用其他来源；③ 驾驶舱渠道矩阵看 `utm:mcp_higress` 落地（小样本，弱信号，量小不代表失败）。
+
 ## 4. 上线站内入口
 
 本地 `/mcp` 页面、发现页入口和 `llms-full.txt` 已实现。上线属于生产发版，必须走项目既有门禁，不能由本手册绕过。

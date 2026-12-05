@@ -5,6 +5,18 @@ import { MAX_REQUESTS_PER_MINUTE, REGISTRATION_URL, SITE_BASE_URL } from './cont
 // same origin that backs `siteUrl` so the two can never drift apart.
 export const DEFAULT_API_BASE_URL = `${SITE_BASE_URL}/api`;
 
+/**
+ * Upstream calls per minute for this process's shared gateway. The 30/min default protects the backend
+ * when a single client bursts, but a signed platform channel funnels many users through one process;
+ * RUYUEJIAN_MCP_UPSTREAM_RATE_LIMIT raises the ceiling (clamped to sane bounds) so a channel can never
+ * starve ordinary hosted callers. The anonymous per-caller quota upstream stays the abuse backstop.
+ */
+function upstreamBudgetFromEnv(): number {
+  const raw = Number(process.env.RUYUEJIAN_MCP_UPSTREAM_RATE_LIMIT);
+  if (!Number.isFinite(raw)) return MAX_REQUESTS_PER_MINUTE;
+  return Math.min(600, Math.max(MAX_REQUESTS_PER_MINUTE, Math.floor(raw)));
+}
+
 export interface UpstreamJob {
   id: string;
   title: string;
@@ -101,6 +113,11 @@ export interface ListCompaniesParams {
 export interface UpstreamContext {
   /** Proxy-verified caller IP (HTTP transport only); sent upstream as the only X-Forwarded-For entry. */
   clientIp?: string;
+  /**
+   * Authorized downstream channel (HTTP transport only). Forwarded so the backend applies the channel
+   * quota tier instead of the anonymous per-IP tier; the backend verifies the secret again.
+   */
+  channel?: { name: string; secret: string };
 }
 
 export interface JobsGateway {
@@ -143,9 +160,13 @@ async function upstreamErrorCode(response: Response): Promise<{ code?: string; m
 }
 
 /** Per-request view of a shared gateway: attribution travels with the calls, the upstream budget stays process-wide. */
-export function withClientIp(gateway: JobsGateway, clientIp: string | undefined): JobsGateway {
-  if (!clientIp) return gateway;
-  const ctx: UpstreamContext = { clientIp };
+export function withClientIp(
+  gateway: JobsGateway,
+  clientIp: string | undefined,
+  channel?: { name: string; secret: string },
+): JobsGateway {
+  if (!clientIp && !channel) return gateway;
+  const ctx: UpstreamContext = { clientIp, channel };
   return {
     listJobs: (params) => gateway.listJobs(params, ctx),
     getJobDetail: (id) => gateway.getJobDetail(id, ctx),
@@ -162,6 +183,7 @@ export class JobsApi implements JobsGateway {
     baseUrl = process.env.RUYUEJIAN_API_BASE_URL || DEFAULT_API_BASE_URL,
     private readonly fetchImpl: typeof fetch = fetch,
     private readonly now: () => number = Date.now,
+    private readonly budgetPerMinute: number = upstreamBudgetFromEnv(),
   ) {
     const parsed = new URL(baseUrl);
     if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') {
@@ -207,7 +229,7 @@ export class JobsApi implements JobsGateway {
     const now = this.now();
     const cutoff = now - 60_000;
     while (this.requestTimes.length && this.requestTimes[0] <= cutoff) this.requestTimes.shift();
-    if (this.requestTimes.length >= MAX_REQUESTS_PER_MINUTE) {
+    if (this.requestTimes.length >= this.budgetPerMinute) {
       throw new ApiError('LOCAL_RATE_LIMITED', 'Local MCP request budget exhausted; retry after the current minute.', true);
     }
     this.requestTimes.push(now);
@@ -226,6 +248,10 @@ export class JobsApi implements JobsGateway {
           'User-Agent': 'ruyuejian-jobs-mcp/0.2.3',
           // The jobs API trusts exactly one proxy hop (this process), so one entry is the whole chain.
           ...(ctx?.clientIp ? { 'X-Forwarded-For': ctx.clientIp } : {}),
+          // Channel attribution: verified again by the backend against JOBS_QUOTA_CHANNEL_KEYS.
+          ...(ctx?.channel
+            ? { 'X-Ruyuejian-Channel': ctx.channel.name, 'X-Ruyuejian-Channel-Key': ctx.channel.secret }
+            : {}),
         },
         signal: controller.signal,
       });
@@ -244,6 +270,11 @@ export class JobsApi implements JobsGateway {
         }
         if (upstream.code === 'JOBS_ACCESS_DENIED') {
           throw new ApiError('ACCESS_DENIED', upstream.message ?? 'Access to the jobs API is restricted for this caller.', false);
+        }
+        // Channel (platform) allowance: non-retryable and never advertises registration — the platform
+        // cannot sign in, and retryable copy would invite a hammering loop.
+        if (upstream.code === 'JOBS_CHANNEL_QUOTA_EXCEEDED') {
+          throw new ApiError('UPSTREAM_REJECTED', upstream.message ?? 'The channel allowance is exhausted for today.', false);
         }
         const retryable = response.status === 429 || response.status >= 500;
         throw new ApiError(

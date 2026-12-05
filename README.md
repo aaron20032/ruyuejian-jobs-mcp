@@ -151,6 +151,9 @@ Environment variables:
 | `RUYUEJIAN_MCP_HTTP_PATH` | `/mcp` | MCP endpoint path |
 | `RUYUEJIAN_MCP_HTTP_TOKEN` | _(unset)_ | When set, requires `Authorization: Bearer <token>` |
 | `RUYUEJIAN_MCP_HTTP_RATE_LIMIT` | `60` | Per-IP requests per minute |
+| `RUYUEJIAN_MCP_CHANNELS` | _(unset)_ | `name:secret` pairs (secret ≥16 chars) for authorized downstream platforms whose gateway shares one egress IP. A signed channel — headers `X-Ruyuejian-Channel` + `X-Ruyuejian-Channel-Key`, or `?channel=<name>&key=<secret>`, or `?ch=<name>.<secret>` — gets the channel budget instead of the per-IP one, is exempt from the scraper UA block, carries its own upstream quota tier, and its siteUrl links use `utm_source=mcp_<name>` |
+| `RUYUEJIAN_MCP_HTTP_CHANNEL_RATE_LIMIT` | `150` | Requests per minute per signed channel |
+| `RUYUEJIAN_MCP_UPSTREAM_RATE_LIMIT` | `30` | Upstream calls per minute for this process's shared gateway (clamped to 30–600). Raise it when a signed channel drives real traffic; per-caller/channel daily quotas on the jobs API remain the abuse backstop |
 | `RUYUEJIAN_MCP_BLOCK_BOTS` | `1` | Set `0` to disable the scraper User-Agent block |
 | `RUYUEJIAN_MCP_TRUST_PROXY` | `0` | Set `1` to read the client IP from the proxy-written `X-Real-IP` (then the right-most `X-Forwarded-For` entry); the client-controlled left-most XFF entry is never used. The same IP (when a literal address) is relayed to the jobs API as the only `X-Forwarded-For` entry, so its quota is attributed per caller instead of per process |
 | `RUYUEJIAN_API_BASE_URL` | `https://www.ruyuejian.com/api` | Upstream jobs API |

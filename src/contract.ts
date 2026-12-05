@@ -1,3 +1,5 @@
+import { AsyncLocalStorage } from 'node:async_hooks';
+
 // v2.0.0 (breaking): campus totals now report campusCompaniesActive separately from
 // campusJobsActive (which is null until the upstream detail ships the true job count).
 // The same release adds date-coverage basis, offsetIgnored, titleMatchedQuery, company
@@ -16,15 +18,39 @@ export const SITE_BASE_URL = 'https://www.ruyuejian.com';
 export const REGISTRATION_URL = `${SITE_BASE_URL}/mcp?utm_source=mcp_register`;
 
 /** Which transport is serving: the local npm package (stdio) or the hosted /api/mcp endpoint. */
-let mcpSurface: 'stdio' | 'hosted' = 'stdio';
-
-export function setMcpSurface(surface: 'stdio' | 'hosted'): void {
-  mcpSurface = surface;
+interface McpSurfaceState {
+  surface: 'stdio' | 'hosted';
+  /** Authorized downstream channel (e.g. a directory platform); null for ordinary hosted callers. */
+  channel: string | null;
 }
 
-/** utm_source for siteUrl links, so the channel dashboard can tell hosted and stdio callers apart. */
+const CHANNEL_NAME_RE = /^[a-z0-9_-]{1,24}$/;
+
+function normalizeChannel(channel: string | null | undefined): string | null {
+  return channel && CHANNEL_NAME_RE.test(channel) ? channel : null;
+}
+
+let mcpSurface: McpSurfaceState = { surface: 'stdio', channel: null };
+
+/**
+ * Request-scoped override: the hosted endpoint serves ordinary callers and authorized channels from the
+ * same process, so surface (and its utm_source) must not leak between concurrent requests.
+ */
+const surfaceStore = new AsyncLocalStorage<McpSurfaceState>();
+
+export function setMcpSurface(surface: 'stdio' | 'hosted', channel?: string | null): void {
+  mcpSurface = { surface, channel: normalizeChannel(channel) };
+}
+
+export function withMcpSurface<T>(state: { surface: 'stdio' | 'hosted'; channel?: string | null }, fn: () => T): T {
+  return surfaceStore.run({ surface: state.surface, channel: normalizeChannel(state.channel) }, fn);
+}
+
+/** utm_source for siteUrl links, so the dashboard can tell stdio, ordinary hosted and channel callers apart. */
 export function mcpUtmSource(): string {
-  return mcpSurface === 'hosted' ? 'mcp_hosted' : 'mcp_stdio';
+  const current = surfaceStore.getStore() ?? mcpSurface;
+  if (current.surface !== 'hosted') return 'mcp_stdio';
+  return current.channel ? `mcp_${current.channel}` : 'mcp_hosted';
 }
 
 /**

@@ -149,3 +149,68 @@ describe('Streamable HTTP transport', () => {
     expect(bot.status).toBe(403);
   });
 });
+describe('authorized channels', () => {
+  const SECRET = 'c'.repeat(40);
+  const channelMap = new Map([['baidu', SECRET]]);
+  const channelHeaders = { 'X-Ruyuejian-Channel': 'baidu', 'X-Ruyuejian-Channel-Key': SECRET };
+
+  it('gives a signed channel its own edge budget instead of the per-IP one', async () => {
+    const { base } = await startServer({
+      gateway: makeGateway(), rateLimitPerMinute: 1, channelRateLimitPerMinute: 2, channels: channelMap,
+    });
+    const first = await fetch(`${base}/mcp`, { method: 'POST', headers: { ...postHeaders, ...channelHeaders }, body: initializeBody(1) });
+    const second = await fetch(`${base}/mcp`, { method: 'POST', headers: { ...postHeaders, ...channelHeaders }, body: initializeBody(2) });
+    const third = await fetch(`${base}/mcp`, { method: 'POST', headers: { ...postHeaders, ...channelHeaders }, body: initializeBody(3) });
+    expect(first.status).not.toBe(429);
+    expect(second.status).not.toBe(429);
+    expect(third.status).toBe(429);
+    expect(await third.json()).toMatchObject({ error: 'rate_limited', message: expect.stringContaining('Channel') });
+  });
+
+  it('a signed channel is not blocked by the scraper UA rule; a forged one still is', async () => {
+    const { base } = await startServer({ gateway: makeGateway(), channels: channelMap });
+    const signed = await fetch(`${base}/mcp`, {
+      method: 'POST', headers: { ...postHeaders, ...channelHeaders, 'User-Agent': 'BaiduSpider/1.0' }, body: initializeBody(1),
+    });
+    expect(signed.status).not.toBe(403);
+    const forged = await fetch(`${base}/mcp`, {
+      method: 'POST',
+      headers: { ...postHeaders, 'X-Ruyuejian-Channel': 'baidu', 'X-Ruyuejian-Channel-Key': 'x'.repeat(40), 'User-Agent': 'BaiduSpider/1.0' },
+      body: initializeBody(2),
+    });
+    expect(forged.status).toBe(403);
+  });
+
+  it('tags siteUrl with mcp_baidu and forwards the credential upstream (query single-pair form)', async () => {
+    const listJobs = vi.fn<JobsGateway['listJobs']>(async () => ({ jobs: [makeJob()], total: 1 }));
+    const { base } = await startServer({ gateway: makeGateway({ listJobs }), channels: channelMap, trustProxy: true });
+    const client = new Client({ name: 'channel-eval', version: '1.0.0' });
+    const transport = new StreamableHTTPClientTransport(
+      new URL(`${base}/mcp?ch=baidu.${SECRET}`),
+      { requestInit: { headers: { 'X-Real-IP': '203.0.113.9' } } },
+    );
+    cleanups.push(async () => { await client.close(); });
+    await client.connect(transport);
+    const result = await client.callTool({ name: 'search_jobs', arguments: { query: 'AI 产品经理', limit: 20, offset: 0 } });
+    const job = (result.structuredContent as any).data.jobs[0];
+    expect(job.siteUrl).toContain('utm_source=mcp_baidu');
+    expect(listJobs.mock.calls[0]?.[1]).toMatchObject({
+      clientIp: '203.0.113.9',
+      channel: { name: 'baidu', secret: SECRET },
+    });
+  });
+
+  it('ordinary hosted callers keep utm_source=mcp_hosted', async () => {
+    const { base } = await startServer({
+      gateway: makeGateway({ listJobs: vi.fn(async () => ({ jobs: [makeJob()], total: 1 })) }),
+      channels: channelMap,
+    });
+    const client = new Client({ name: 'http-eval', version: '1.0.0' });
+    const transport = new StreamableHTTPClientTransport(new URL(`${base}/mcp`));
+    cleanups.push(async () => { await client.close(); });
+    await client.connect(transport);
+    const result = await client.callTool({ name: 'search_jobs', arguments: { query: 'AI 产品经理', limit: 20, offset: 0 } });
+    const job = (result.structuredContent as any).data.jobs[0];
+    expect(job.siteUrl).toContain('utm_source=mcp_hosted');
+  });
+});
