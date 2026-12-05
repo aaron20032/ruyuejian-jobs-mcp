@@ -1,7 +1,7 @@
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { performance } from 'node:perf_hooks';
 import { JobsApi, JobsGateway } from './api.js';
-import { ToolEnvelope } from './contract.js';
+import { SERVER_INSTRUCTIONS, ToolEnvelope } from './contract.js';
 import {
   CampusTimelineOutputSchema,
   EmptyInputSchema,
@@ -38,11 +38,11 @@ async function invoke<T>(tool: string, operation: () => Promise<ToolEnvelope<T>>
 }
 
 export function createJobsMcpServer(gateway: JobsGateway = new JobsApi()) {
-  const server = new McpServer({ name: 'ruyuejian-jobs-mcp', version: '0.1.4' });
+  const server = new McpServer({ name: 'ruyuejian-jobs-mcp', version: '0.2.2' }, { instructions: SERVER_INSTRUCTIONS });
 
   server.registerTool('search_jobs', {
     title: 'Search official-career-page jobs in China',
-    description: 'Search active China job postings collected from company official career pages. Use a short job-title keyword, a Chinese city name, optional company and recruitment type. Job-function keywords must be short Chinese terms such as 产品经理 or UI/UX设计, and city names must be in Chinese such as 北京 or 上海. postedWithinDays is a rolling N*24-hour filter over at most 100 scanned records. Every job includes provenance and its Ruyuejian page link (siteUrl) when available. NO_RESULTS and partial date coverage must be reported honestly; never invent jobs or URLs.',
+    description: 'Search active China job postings collected from company official career pages. Use a short job-title keyword, a Chinese city name, optional company and recruitment type. Job-function keywords must be short Chinese terms such as 产品经理 or UI/UX设计, and city names must be in Chinese such as 北京 or 上海. Internship postings are stored under campus, so recruitmentType=intern is applied as campus (reported in the response). postedWithinDays is a rolling N*24-hour filter over at most 100 newest-created upstream records; coverage is partial unless every upstream record was scanned, and upstreamTotal is not the number of jobs inside the window. offset is ignored with postedWithinDays. Every job includes provenance and its Ruyuejian page link (siteUrl) when available. NO_RESULTS and partial date coverage must be reported honestly; never invent jobs or URLs.',
     inputSchema: SearchJobsInputSchema,
     outputSchema: SearchJobsOutputSchema,
     annotations: READ_ONLY,
@@ -50,7 +50,7 @@ export function createJobsMcpServer(gateway: JobsGateway = new JobsApi()) {
 
   server.registerTool('get_job_detail', {
     title: 'Get one active job and its official source',
-    description: 'Get full details for an exact job UUID returned by search_jobs. A missing or delisted job returns no_results, never a reconstructed posting.',
+    description: 'Get full details for an exact job UUID returned by search_jobs. A missing or delisted job returns no_results, never a reconstructed posting. Older detail builds omit recruitment type and official publication time; null is not evidence of a missing value, so merge metadata from the search_jobs record with the same id.',
     inputSchema: JobIdInputSchema,
     outputSchema: JobDetailOutputSchema,
     annotations: READ_ONLY,
@@ -58,7 +58,7 @@ export function createJobsMcpServer(gateway: JobsGateway = new JobsApi()) {
 
   server.registerTool('list_companies', {
     title: 'List companies with active official-career-page jobs',
-    description: 'List companies and active job counts, optionally filtered by short job title, Chinese city and recruitment type. Counts are not postings: call search_jobs to retrieve actual jobs.',
+    description: 'List companies and active job counts, optionally filtered by short job title, Chinese city and recruitment type. Counts are not postings: call search_jobs to retrieve actual jobs. Without a filter the result is capped at 15 companies. Each company returns at most 8 locations plus locationsCount; locations reflect only the current filter set. Internship postings are stored under campus, so recruitmentType=intern is applied as campus.',
     inputSchema: ListCompaniesInputSchema,
     outputSchema: ListCompaniesOutputSchema,
     annotations: READ_ONLY,
@@ -66,7 +66,7 @@ export function createJobsMcpServer(gateway: JobsGateway = new JobsApi()) {
 
   server.registerTool('get_campus_timeline', {
     title: 'Get campus recruiting dates and source links',
-    description: 'Get the current campus recruiting timeline, per-phase source URLs and confidence values. Missing dates must remain missing; do not infer them.',
+    description: 'Get the current campus recruiting timeline, per-phase source URLs and confidence values. When no schedule records exist, the response still returns active recentCampusJobs without dates; status and reason distinguish the two. Missing dates must remain missing; do not infer them.',
     inputSchema: EmptyInputSchema,
     outputSchema: CampusTimelineOutputSchema,
     annotations: READ_ONLY,

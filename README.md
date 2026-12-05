@@ -4,6 +4,47 @@ Search China tech jobs from companies' **official career pages**, directly insid
 
 **Data is collected from public official career pages and refreshed daily, not in real time.** Delisted jobs are removed by source-reachability checks and the existing delisting pipeline. No API key is required; the server is read-only.
 
+## Links
+
+- Official site: <https://www.ruyuejian.com>
+- MCP product page (setup guides, client matrix, FAQ): <https://www.ruyuejian.com/mcp>
+- Hosted endpoint (Streamable HTTP): <https://www.ruyuejian.com/api/mcp>
+- Source code: <https://github.com/aaron20032/ruyuejian-jobs-mcp>
+- npm: <https://www.npmjs.com/package/ruyuejian-jobs-mcp>
+- Official MCP Registry entry: `com.ruyuejian/ruyuejian-jobs-mcp`
+
+## Quick start
+
+Remote Streamable HTTP (recommended — no install, no Node.js):
+
+```json
+{
+  "mcpServers": {
+    "ruyuejian-jobs": {
+      "type": "streamable-http",
+      "url": "https://www.ruyuejian.com/api/mcp"
+    }
+  }
+}
+```
+
+> Connecting through ModelScope's MCP plaza (魔搭)? The "Remote" configuration shown there is a per-visitor temporary address (it contains auth information and expires in about 24 hours). For long-term use, use the direct endpoint above — no token, no expiry. The service key in that platform-generated config (`ruyuejian-jobs-mcp`) is only an alias: rename it to `ruyuejian-jobs` when pasting if you like; both point to the same service.
+
+Local stdio (fallback, needs Node.js 20+):
+
+```json
+{
+  "mcpServers": {
+    "ruyuejian-jobs": {
+      "command": "npx",
+      "args": ["-y", "ruyuejian-jobs-mcp"]
+    }
+  }
+}
+```
+
+Per-client setup (Claude Code, Codex, WorkBuddy, TRAE, 豆包, …) is under [Clients](#clients).
+
 ## 30-second example
 
 User: `帮我找北京最近三天发布的 AI 产品经理岗位，给出官网链接。`
@@ -20,7 +61,16 @@ The client should call:
 }
 ```
 
-The response contains active matching jobs with `source.officialUrl`, `source.publishedAt`, `source.firstSeenAt`, and `siteUrl` (the job's page on Ruyuejian, to show next to the official URL). If `dateFilter.coverage` is `partial`, the agent must say the scan was incomplete rather than claiming these are all matching jobs.
+The response contains active matching jobs with `source.officialUrl`, `source.publishedAt`, `source.firstSeenAt`, and `siteUrl` (the job's page on Ruyuejian, to show next to the official URL). If `dateFilter.coverage` is `partial`, the agent must say the scan was incomplete rather than claiming these are all matching jobs. `upstreamTotal` counts all upstream matches before the date window — never report it as the number of jobs in the last three days.
+
+## Copy-paste prompts
+
+After connecting, paste these into the chat. They rely only on the real tool inputs (`query`, `city`, `company`, `recruitmentType`, `postedWithinDays`); salary and education are returned fields the agent can show and compare, never server-side filters.
+
+- 帮我找北京最近三天发布的 AI 产品经理岗位，给出官网链接。
+- 深圳和上海在招的数据分析岗位各列 5 个，给出公司名和官网链接。
+- 搜一下字节跳动目前在招的岗位。
+- 最近有哪些公司有校招时间线？列出阶段和官网链接。
 
 ## Clients
 
@@ -33,18 +83,7 @@ Two transports are available and share one tool surface and data contract:
 
 Point any MCP client that supports remote servers at `https://www.ruyuejian.com/api/mcp`.
 
-Generic `mcpServers` (URL form):
-
-```json
-{
-  "mcpServers": {
-    "ruyuejian-jobs": {
-      "type": "streamable-http",
-      "url": "https://www.ruyuejian.com/api/mcp"
-    }
-  }
-}
-```
+Generic `mcpServers` (URL form): use the remote entry from [Quick start](#quick-start).
 
 Claude Code:
 
@@ -122,26 +161,35 @@ Environment variables:
 | `search_jobs` | Search active postings with provenance | `query`, `city`, `company`, `recruitmentType`, `limit`, `offset`, `postedWithinDays` |
 | `get_job_detail` | Read one active posting by UUID | `id` |
 | `list_companies` | List companies and active-job counts | `query`, `city`, `recruitmentType`, `limit` |
-| `get_campus_timeline` | Read campus phases, dates, source links and confidence | none |
+| `get_campus_timeline` | Read campus phases, dates, source links and confidence; returns active `recentCampusJobs` without dates when no schedule exists | none |
 
 Use short title keywords such as `AI 产品经理`, not a full natural-language sentence. City values are normal names such as `北京`, not URL slugs.
 
-## Data contract v1
+Server-side filters are limited to the inputs listed above. Salary, education and headcount are returned fields only — the agent may display and compare them, but must not present them as filterable conditions.
+
+Tool-specific boundaries:
+
+- **Internships**: the data source stores internships under `campus`, so `recruitmentType=intern` is applied as `campus` and the response reports `recruitmentTypeRequested` / `recruitmentTypeApplied`. It does not guarantee that every returned job is an internship.
+- **Company matching**: `company` is a substring filter, so `腾讯` can also return `腾讯音乐`; `company` values are not exact.
+- **Locations**: `location` is a raw source string and may contain several cities (`北京、杭州`). `list_companies` returns only cities present in the current filter set, capped at 8 per company with `locationsCount` and `locationsTruncated`; it is not a city dictionary. Without any filter, a company list is capped at 15 rows.
+- **Often-empty fields**: `skills` is almost always `[]` and `salaryMin`/`salaryMax` are usually `null` because official career pages rarely publish them. Emptiness is not evidence that no skills are required or that the role is unpaid.
+
+## Data contract v2
 
 The durable contract is the versioned JSON returned by the tools; MCP is only its transport. Every response has:
 
-- `contractVersion`: currently `1.1.0`. Changes within v1 are additive: `1.1.0` only adds the optional `siteUrl` field, so consumers written against `1.0.0` keep working.
+- `contractVersion`: currently `2.0.0`. `2.0.0` is a breaking change to `get_campus_timeline`: campus totals now separate `campusCompaniesActive` from `campusJobsActive` (the latter is `null` until the upstream API reports the true job-row count). The same release also adds date-coverage basis, `offsetIgnored`, `titleMatchedQuery`, company location caps and timeline fallback postings.
 - `status`: `ok`, `no_results`, or `error`.
 - `data`: tool-specific structured data, or `null` on failure.
 - `meta`: retrieval time, `company_official_career_pages`, and `daily` refresh semantics.
 - `reason`: structured empty-result semantics when applicable.
-- `error`: stable code, message, and retryability on failure.
+- `error`: stable code, message, retryability on failure, and — on `REGISTRATION_REQUIRED` — a `registerUrl` where the caller can sign in for a higher daily allowance.
 - `agentInstructions`: constraints the consuming agent must preserve in its answer.
 
 ### Provenance and time
 
 - `source.officialUrl` is an HTTP(S) official-career-page link, or `null`. Agents must never invent a replacement URL.
-- `siteUrl` is the record's own page on Ruyuejian: `https://www.ruyuejian.com/job/{id}` for every job returned by `search_jobs` and `get_job_detail`, and `https://www.ruyuejian.com/company/{slug}` for every company returned by `list_companies`. It is derived only from a canonical UUID / slug and is omitted otherwise, never invented. `agentInstructions` require agents to show it next to `source.officialUrl`; `officialUrl` remains the primary source.
+- `siteUrl` is the record's own page on Ruyuejian: `https://www.ruyuejian.com/job/{id}` for every job returned by `search_jobs` and `get_job_detail`, and `https://www.ruyuejian.com/company/{slug}` for every company returned by `list_companies`. Links carry `utm_source=mcp_hosted` (remote endpoint) or `utm_source=mcp_stdio` (local package) so Ruyuejian can attribute the visit; keep the parameter intact when relaying the link. `siteUrl` is derived only from a canonical UUID / slug and is omitted otherwise, never invented. `agentInstructions` require agents to show it next to `source.officialUrl`; `officialUrl` remains the primary source.
 - `source.publishedAt` is the publication time supplied by the official source, or `null`.
 - `source.firstSeenAt` is when Ruyuejian first observed the job; it is not represented as the official publication time.
 - `urlDowngradedToListing=true` means the source leads to an official listing page rather than a reliable job-detail page.
@@ -149,20 +197,28 @@ The durable contract is the versioned JSON returned by the tools; MCP is only it
 
 ### Empty results and anti-fabrication
 
-`no_results` is a successful, authoritative tool outcome—not an invitation to fill gaps from model memory. Stable reason codes include `NO_MATCHING_JOBS`, `NO_JOBS_IN_DATE_RANGE`, `JOB_NOT_FOUND_OR_DELISTED`, `NO_MATCHING_COMPANIES`, and `NO_CAMPUS_TIMELINE_DATA`.
+`no_results` is a successful, authoritative tool outcome—not an invitation to fill gaps from model memory. Stable reason codes include `NO_UPSTREAM_DATA` (the upstream returned no records for these filters), `NO_MATCHING_JOBS` (filters or offset excluded everything from a non-empty result set), `NO_JOBS_IN_DATE_RANGE`, `JOB_NOT_FOUND_OR_DELISTED`, `NO_MATCHING_COMPANIES`, and `NO_CAMPUS_TIMELINE_DATA`.
+
+When the campus schedule table has no records, `get_campus_timeline` still returns `status: ok` if the upstream supplied active `recentCampusJobs`; `timelineAvailable: false` and `reason.code: NO_CAMPUS_TIMELINE_DATA` distinguish “active postings without dates” from a schedule answer. Those jobs carry no application dates and no `source.officialUrl`; call `get_job_detail` for each id when a citation is needed.
 
 ### Date-window completeness
 
-The existing public API has no server-side relative-date filter. `postedWithinDays` therefore uses a rolling `N * 24h` window and scans at most 100 upstream records, newest first:
+The existing public API has no server-side relative-date filter. `postedWithinDays` therefore uses a rolling `N * 24h` window and scans at most 100 upstream records:
 
-- `complete`: the scan reached all candidates or records older than the window.
-- `partial`: more recent candidates may exist beyond the scanned set. `matchedInScannedSet` is not a global total.
+- `coverage=complete` only when every upstream record was scanned (`coverageBasis=all_upstream_scanned`). Otherwise `partial` (`coverageBasis=bounded_created_at_scan`).
+- Upstream `latest` ordering is by creation time while the window reads publication/first-seen time, so an old last-scanned record does not prove coverage. `scannedOldestAt` is informational only.
+- `upstreamTotal` counts upstream matches **before** the date window (`upstreamTotalScope=all_dates`); `matchedInScannedSet` is not a global total.
 - Records with no usable date are excluded and counted as `excludedUnknownDate`.
-- Date-filtered searches do not support offset pagination; the input schema rejects that combination.
+- Date-filtered searches do not support pagination; `offset` is ignored and reported as `offsetIgnored: true` instead of failing protocol validation.
 
 ### Errors and local budgets
 
 Upstream timeout, HTTP 429/5xx, invalid responses, and local rate limiting return `status=error` with no fabricated fallback data. The package limits itself to 30 upstream requests per rolling minute, 50 jobs per normal page, 100 records per date scan, and a 10-second upstream timeout.
+
+Two upstream gates are surfaced as their own codes rather than as transient outages, because retrying cannot fix them:
+
+- `REGISTRATION_REQUIRED` (`retryable: false`, `error.registerUrl` set): the caller's anonymous daily allowance is exhausted. Relay the link so the user can sign in for a higher allowance; do not retry the same call today.
+- `ACCESS_DENIED` (`retryable: false`): the caller is blocked by policy. State that it is not a temporary outage and do not retry.
 
 `RUYUEJIAN_API_BASE_URL` can point to another HTTP(S) API base for development. It defaults to `https://www.ruyuejian.com/api` (canonical www host; the apex domain 301-redirects to www).
 
@@ -180,13 +236,15 @@ npm run build
 npm test
 ```
 
-The eval suite covers source citation, recent-date filtering, partial coverage, empty results, delisting, upstream failures, invalid parameters, and real MCP client/server calls over an in-memory transport.
+The eval suite covers source citation, recent-date filtering, conservative coverage, the three empty-result codes, intern→campus aliasing, offset coercion, company location caps, timeline fallback postings, delisting, upstream failures, invalid parameters, and real MCP client/server calls over an in-memory transport.
 
 Maintainers: see [PUBLISHING.md](./PUBLISHING.md) for npm, Official Registry, directory submission, production rollout and community-post steps.
 
 ## 中文说明
 
 如约见岗位数据全部来自公司官方招聘页，由 Scrapy + Playwright 采集，并非第三方岗位聚合。每条结果尽可能保留官网原始链接、官网发布时间与首次收录时间，并附带 `siteUrl`（该岗位 / 公司在如约见的站内页面链接）；数据按日刷新，**不得宣称实时**。空结果、部分日期覆盖和上游故障都有独立机器可读状态，Agent 不得编造岗位、日期或链接。`agentInstructions` 要求把 `siteUrl` 与官网链接并列展示，官网链接仍是首要来源。
+
+**筛选边界**：服务端筛选仅 `query`、`city`、`company`、`recruitmentType`、`postedWithinDays`；薪资、学历、招聘人数为返回字段，由 Agent 展示与比对，不是可筛选条件。
 
 **国内访问**：本仓库的权威源是 GitHub（`github.com/aaron20032/ruyuejian-jobs-mcp`）。若访问 GitHub 较慢，可用只读镜像 `gitee.com/mindisland_1_0/ruyuejian-jobs-mcp` 浏览与克隆代码；镜像由 GitHub 单向同步，**Issue、PR 与代码提交请一律提到 GitHub**，在镜像仓的提交会被同步覆盖。
 
@@ -210,6 +268,8 @@ claude mcp add --transport http ruyuejian-jobs https://www.ruyuejian.com/api/mcp
 ```
 
 > 托管端点已在生产运行（远程优先）。对它的任何变更仍属生产发版，走项目的发版门禁（见 [PUBLISHING.md](./PUBLISHING.md)）；需要离线 / 自托管时可自建 HTTP 服务（见上文 Self-hosting）或改用本地 stdio 包。
+
+**魔搭（ModelScope）入口提示**：魔搭 MCP 广场「服务配置」里的 Remote 地址是魔搭按访客分配的专属试用地址（含鉴权信息，约 24 小时过期），仅适合短期试用；长期接入请直接复制上方公网直连配置 `https://www.ruyuejian.com/api/mcp`（免注册、免 token、不过期）。该面板生成的服务键名为 `ruyuejian-jobs-mcp`，**仅为客户端别名**，粘贴时可改为 `ruyuejian-jobs`，两者是同一服务。
 
 **本地 stdio（兜底）**：需要 Node.js 20 或更高版本，适用于只接受本地命令的客户端或离线/自托管场景：
 

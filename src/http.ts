@@ -28,6 +28,7 @@ import { isIP } from 'node:net';
 import { pathToFileURL } from 'node:url';
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
 import { DEFAULT_API_BASE_URL, JobsApi, withClientIp, type JobsGateway } from './api.js';
+import { setMcpSurface } from './contract.js';
 import { createJobsMcpServer } from './server.js';
 import { createRateLimiter } from './rateLimit.js';
 
@@ -114,6 +115,9 @@ function forwardableClientIp(req: IncomingMessage, trustProxy: boolean): string 
  * gateway and tight limits, and so an operator can embed it behind their own proxy.
  */
 export function createJobsHttpServer(options: HttpServerOptions = {}): Server {
+  // Every request served here is the hosted surface; siteUrl links carry utm_source=mcp_hosted so the
+  // channel dashboard can separate remote clients from the local npm package (mcp_stdio).
+  setMcpSurface('hosted');
   const gateway = options.gateway ?? new JobsApi();
   const path = options.path ?? '/mcp';
   const token = options.token;

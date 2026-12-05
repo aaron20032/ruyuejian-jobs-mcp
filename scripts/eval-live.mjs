@@ -7,8 +7,8 @@ import { createJobsMcpServer } from '../dist/server.js';
 // siteUrl contract (v1.1.0): derived only from a canonical UUID / slug, omitted otherwise.
 const JOB_UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const COMPANY_SLUG_RE = /^[a-z0-9][a-z0-9-]*$/;
-const expectedJobSiteUrl = (id) => (typeof id === 'string' && JOB_UUID_RE.test(id) ? `${SITE_BASE_URL}/job/${id}` : undefined);
-const expectedCompanySiteUrl = (slug) => (typeof slug === 'string' && COMPANY_SLUG_RE.test(slug) ? `${SITE_BASE_URL}/company/${slug}` : undefined);
+const expectedJobSiteUrl = (id) => (typeof id === 'string' && JOB_UUID_RE.test(id) ? `${SITE_BASE_URL}/job/${id}?utm_source=mcp_stdio` : undefined);
+const expectedCompanySiteUrl = (slug) => (typeof slug === 'string' && COMPANY_SLUG_RE.test(slug) ? `${SITE_BASE_URL}/company/${slug}?utm_source=mcp_stdio` : undefined);
 
 const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
 const client = new Client({ name: 'ruyuejian-live-eval', version: '1.0.0' });
@@ -29,7 +29,7 @@ try {
     assert.equal(job.siteUrl, expectedJobSiteUrl(job.id), `siteUrl must be derived from the job id, never invented (${job.id})`);
   }
   const searchInstruction = JSON.parse(search.content[0].text).agentInstructions.find((line) => line.includes('siteUrl'));
-  assert.ok(searchInstruction && searchInstruction.includes('officialUrl remains the primary source'));
+  assert.ok(searchInstruction && searchInstruction.includes('show the Ruyuejian siteUrl'));
 
   const detail = await client.callTool({ name: 'get_job_detail', arguments: { id: searchData.jobs[0].id } });
   assert.equal(detail.structuredContent?.status, 'ok');

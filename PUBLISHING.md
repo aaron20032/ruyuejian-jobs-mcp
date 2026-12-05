@@ -14,9 +14,9 @@ npm run eval:live
 npm pack --dry-run
 ```
 
-要求：测试全绿；live eval 返回 `result: "passed"`；打包清单不含 `node_modules`、测试、密钥或本地文件。校招时间线返回 `no_results` 在官方源无时间线记录时属于合法结果。
+要求：测试全绿；live eval 返回 `result: "passed"`；打包清单不含 `node_modules`、测试、密钥或本地文件。校招时间线在没有 schedule 记录时会返回 `status: ok` + `timelineAvailable: false` + `reason.code: NO_CAMPUS_TIMELINE_DATA` 并附 `recentCampusJobs`，属合法结果；只有时间线与在招岗都为空才是 `no_results`。
 
-每次发布必须同步**五处**版本常量（2026-11-22 实测，原写「三处」不全）：`package.json`、`package-lock.json`（root 与 `packages[""]` 两处）、`server.json`（`version` 与 `packages[0].version` 两处），以及源码里的 `src/server.ts`（`McpServer` 的 `serverInfo.version`）与 `src/api.ts`（`User-Agent` 串，`test/api.test.ts` 有对应断言需同改）。漏改后两处的后果是：发布出去的新版本在 MCP `initialize` 响应里仍自报旧版本号——客户端排障时最先读的就是这个字段。`server.json.name` 与 `package.json.mcpName` 已固定为 `com.ruyuejian/ruyuejian-jobs-mcp`，不要改名，否则会变成另一个 Registry 条目。
+每次发布必须同步**五处**版本常量（2026-11-22 实测，原写「三处」不全）：`package.json`、`package-lock.json`（root 与 `packages[""]` 两处）、`server.json`（`version` 与 `packages[0].version` 两处），以及源码里的 `src/server.ts`（`McpServer` 的 `serverInfo.version`）与 `src/api.ts`（`User-Agent` 串，`test/api.test.ts` 有对应断言需同改）。漏改后两处的后果是：发布出去的新版本在 MCP `initialize` 响应里仍自报旧版本号——客户端排障时最先读的就是这个字段。`server.json.name` 与 `package.json.mcpName` 已固定为 `com.ruyuejian/ruyuejian-jobs-mcp`，不要改名，否则会变成另一个 Registry 条目。`server.json` 另含 `websiteUrl`（`https://www.ruyuejian.com/mcp`）与 `icons`（站内 192/512 PNG）——这是 Registry 及其下游目录（Glama、mcp.so、MCP Market 等按 Registry 拉数的站点）回链官网的唯一通道，**勿删、勿改成 GitHub 或镜像地址**。
 
 ## 1. 建立独立公开仓库并发布 npm
 
@@ -210,6 +210,40 @@ curl "https://registry.modelcontextprotocol.io/v0.1/servers?search=com.ruyuejian
 
    PR 标题：`Add ruyuejian-jobs-mcp`。正文说明只读、无 API key、npm 安装、官方 Registry 名称、测试与 live eval 命令。
 
+## 3b. 魔搭（ModelScope）MCP 广场
+
+魔搭的 Listing（展示名 + 描述 + README）是搜索曝光与安装转化的唯一入口。以下口径可直接用于控制台填写；「热榜权重看 README 迭代频率 / 评论区互动」属社区经验、平台未公开，**按假设对待，不要为活跃度制造无实质更新**。
+
+**上架资料（复制用，能力范围内措辞）**
+
+- 展示名：`如约见 · AI 招聘搜索`（品牌词 + 单一品类词）。不要堆「招聘 / 求职 / 找工作」多个词或斜杠拼接，过长且显 spam。
+- 一句话描述：`让 AI 在对话里直接搜索公司官网在招岗位：说出城市和岗位方向，返回带官网链接的真实职位，按日刷新。`
+- **禁止写进描述**：薪资 / 学历筛选（工具无此入参，见 README「筛选边界」）、实时数据（按日刷新）、固定公司 / 岗位数量（会过期）、远程端点之外的能力承诺。
+- 展示名可在魔搭修改；`com.ruyuejian/ruyuejian-jobs-mcp` 是 npm / Registry 身份，**不得改**。
+
+**README 解析规则（2026-11-26 实测，勿破坏）**
+
+魔搭从 GitHub 仓库创建 MCP 服务时，严格取 README **首个 JSON 代码块**作为 `mcpServers` 配置。首个 JSON 块必须是合法配置（现为远程 streamable-http），prompt 示例与工具入参一律用纯文本 / 引用呈现，**不得用 JSON 代码块**；任何 README 重排后须在魔搭侧重新解析验证。若魔搭托管执行要求 stdio，才把 stdio 配置调到最前、远程放后。
+
+**托管形态与服务配置（2026-12-05 实测定稿）**
+
+魔搭支持 STDIO / StreamableHTTP / SSE **任一类或多类**并列登记；服务配置面板只展示已登记类型。本页已补登 StreamableHTTP（`url = https://www.ruyuejian.com/api/mcp`）并通过部署检测：徽章 `Local → Hosted`、右上「可部署 ✓」、服务配置出现 **Remote / Studio** 两个 Tab。实测机制与纪律：
+
+1. **Remote Tab 给的是按访客分配的专属地址**：`https://mcp.api-inference.modelscope.net/<token>`（type `streamable_http`），**含鉴权信息、约 24 小时到期、平台明示勿外泄**。它是试用/短期入口，**不是长期配置**——公网稳定直连地址仍是 README 正文里的 `https://www.ruyuejian.com/api/mcp`（免注册、免 token、不过期）。平台生成的服务键名是 `ruyuejian-jobs-mcp`（来自服务标识 `@aaron20032/ruyuejian-jobs-mcp`），与文档统一的 `ruyuejian-jobs` 不一致——键名只是客户端别名，优先在「设置 → 服务配置」编辑该条目改回 `ruyuejian-jobs`；若平台不允许编辑，就在正文注明「两个名称为同一服务」，README 侧已写入同口径说明。
+2. **服务详情正文必须写明这一差异**（防「隔天失效」流失与差评）：在远程接入段补一句——「右侧面板的 Remote 地址为魔搭分配的专属试用地址，约 24 小时过期；长期接入请复制上方公网直连配置 `https://www.ruyuejian.com/api/mcp`」。
+3. 流量链路：用户 → 魔搭网关（api-inference）→ 我方 `/api/mcp`。网关**出口 IP 由全体魔搭 hosted 用户共享**，且网关侧 UA 不是 `ruyuejian-jobs-mcp/*`——判读时看 nginx / MCP 容器日志按魔搭出口 IP 聚合，backend `[JobsQuota]` 看 `subject=ip:<魔搭出口>`（IP 透传随下次 mcp 镜像发版生效前为 `ip:172.20.0.7` 共享桶）。
+4. **限流瓶颈顺序**：第一瓶颈是 MCP 端点 per-IP 60 请求/分钟（共享桶，几个并发试用用户即可能触发 429），其次是 backend 匿名档 1000 请求 / 6000 行/日。hosted 流量上来后：先调 `RUYUEJIAN_MCP_HTTP_RATE_LIMIT` 或对魔搭网关 IP 段豁免（属生产发版，走门禁），同时在正文引导「复制到自有客户端直连」（按各自 IP 计，无共享问题）。
+5. 「试用 / 工具测试」验收不能只看 `list_tools` 过检：实际跑一次 `search_jobs`，确认魔搭网关能正常处理 streamable-http 的 JSON/SSE 响应与 per-request 无状态会话（我方端点不依赖 sticky session）。
+
+**度量基线（改名 / 改描述前后各记一周）**
+
+- 魔搭侧：Listing 浏览数、安装 / 连接数（后台截图留档）。
+- 自有侧：`[JobsQuota]` 中 `ua=ruyuejian-jobs-mcp` 的请求量 / 行数、`/api/mcp` 的 429 率，配合第 6 节每周 `eval:live` 的 `no_results` 与 `officialUrl` 缺失率，确认「安装后是否真用起来」。热榜排名是结果不是指标，勿直接当验收项。
+
+**评论区运营**
+
+当天回复留言；高频接入问题沉淀回 README。README 改动走主仓库提交 → 公开仓 subtree split + merge 同步（见 1b 节），Gitee 镜像同批同步。
+
 ## 4. 上线站内入口
 
 本地 `/mcp` 页面、发现页入口和 `llms-full.txt` 已实现。上线属于生产发版，必须走项目既有门禁，不能由本手册绕过。
@@ -250,11 +284,12 @@ curl "https://registry.modelcontextprotocol.io/v0.1/servers?search=com.ruyuejian
 发版后验收（只读）：
 
 1. `docker compose ps` mcp 容器 healthy（healthcheck 打容器内 `/healthz`）；`docker exec ruyuejian-mcp wget -qO- http://127.0.0.1:8080/healthz` 返回 `{"status":"ok"}`。
-2. `curl -s -X POST https://www.ruyuejian.com/api/mcp -H 'Content-Type: application/json' -H 'Accept: application/json, text/event-stream' -d '{"jsonrpc":"2.0","id":1,"method":"initialize",...}'` 返回 JSON-RPC result；再用真实 MCP 客户端 `claude mcp add --transport http ruyuejian-jobs https://www.ruyuejian.com/api/mcp` 跑 `listTools`/`search_jobs`，验 `contractVersion` 与 `src/contract.ts` 的 `CONTRACT_VERSION` 一致（本地源码当前 `1.1.0`；旧镜像返回 `1.0.0` 属预期，说明新镜像尚未发版），且带 `source.officialUrl` 与 `siteUrl`（新契约）。
+2. `curl -s -X POST https://www.ruyuejian.com/api/mcp -H 'Content-Type: application/json' -H 'Accept: application/json, text/event-stream' -d '{"jsonrpc":"2.0","id":1,"method":"initialize",...}'` 返回 JSON-RPC result；再用真实 MCP 客户端 `claude mcp add --transport http ruyuejian-jobs https://www.ruyuejian.com/api/mcp` 跑 `listTools`/`search_jobs`，验 `contractVersion` 与 `src/contract.ts` 的 `CONTRACT_VERSION` 一致（本地源码当前 `2.0.0`；旧镜像返回 `1.x` 属预期，说明新镜像尚未发版），且带 `source.officialUrl` 与 `siteUrl`。**npm 发布只更新 stdio/npx 用户；远程端点与魔搭若接的是托管 URL，必须随生产发版重建 MCP 镜像后才生效。**
 3. 连续打满限流后出现 429 + `Retry-After`；若启用 Bearer，无 token 返 401。
 4. `server.json` 的 `remotes[0].url`（`https://www.ruyuejian.com/api/mcp`）与实际一致；npm/Registry 发布时回读确认远程条目生效。
 5. 站内 `/mcp` 页的接入口径已随前端改动切远程优先（含 stdio 兜底 tab）——须与 nginx location 同一次发版生效，勿在 location 未加时单独放前端页面（会宣传一个 404 端点）。`llms.txt`/`llms-full.txt` 的 MCP 段落应补远程端点口径：端点已上线，发版时核对线上文件是否已带远程 URL，未带则随该次发版补齐（此前「端点未上线前不改」的约束已解除）。
-6. backend `[JobsQuota]` 日志中 `ua=ruyuejian-jobs-mcp/0.1.4` 的行 `subject=ip:<调用方真实 IP>`，托管调用不再出现 `subject=ip:172.20.0.7`（重现 = 透传未生效：旧镜像或 `RUYUEJIAN_MCP_TRUST_PROXY` 未开）。
+6. backend `[JobsQuota]` 日志中 `ua=ruyuejian-jobs-mcp/<版本>`（0.2.2 起；旧客户端仍报自己的版本，如 0.1.4）的行 `subject=ip:<调用方真实 IP>`，托管调用不再出现 `subject=ip:172.20.0.7`（重现 = 透传未生效：旧镜像或 `RUYUEJIAN_MCP_TRUST_PROXY` 未开）。
+7. 曝光与配额口径（0.2.2 起随 mcp 镜像同批发版）：返回的 `siteUrl` 带 `?utm_source=mcp_hosted`；匿名额度用尽时 `error.code=REGISTRATION_REQUIRED` 且带 `error.registerUrl`，拒绝名单命中为 `ACCESS_DENIED`（`retryable:false`）；`initialize` 返回的 `instructions` 含 Ruyuejian 品牌与来源口径。nginx/DSN 无需改动。
 
 **灰度纪律**：先小范围验证滥用面与限流有效性（盯 `/api/mcp` 的 429 率与上游桶命中），再对外推广远程 URL；宁可暂缓放量，也不要让一个随时可能因滥用被迫下线的端点损伤已接入用户的信任。回滚：nginx 删 location 即断外路（容器可留），server.json `remotes` 随下次 npm 发布移除。
 

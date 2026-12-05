@@ -23,6 +23,12 @@ describe('MCP protocol integration', () => {
   });
 
   it('advertises model-routing guidance and validated structured output', async () => {
+    const instructions = client.getInstructions() ?? '';
+    expect(instructions).toContain('Ruyuejian (如约见');
+    expect(instructions).toContain('official career pages');
+    expect(instructions).toContain('REGISTRATION_REQUIRED');
+    expect(instructions).toContain('ACCESS_DENIED');
+
     const tools = await client.listTools();
     expect(tools.tools.map((tool) => tool.name)).toEqual(['search_jobs', 'get_job_detail', 'list_companies', 'get_campus_timeline']);
     const search = tools.tools[0];
@@ -33,7 +39,7 @@ describe('MCP protocol integration', () => {
     expect(search.inputSchema.properties).toHaveProperty('city');
     expect(search.outputSchema).toBeDefined();
 
-    // The advertised contract declares the additive siteUrl field as optional (backward compatible).
+    // The advertised contract keeps siteUrl optional even though 2.0.0 renamed campus totals.
     // zod encodes `.nullable()` as anyOf [object, null]; take the object branch.
     const objectBranch = (node: Record<string, any>) => (Array.isArray(node.anyOf) ? node.anyOf.find((branch: any) => branch.type === 'object') : node);
     const dataOf = (tool: typeof search) => objectBranch(tool.outputSchema!.properties.data).properties;
@@ -48,22 +54,29 @@ describe('MCP protocol integration', () => {
     const result = await client.callTool({ name: 'search_jobs', arguments: { query: 'AI 产品经理', city: '北京', limit: 20, offset: 0 } });
     expect(result.isError).not.toBe(true);
     expect(result.structuredContent).toMatchObject({
-      contractVersion: '1.1.0', status: 'ok',
+      contractVersion: '2.0.0', status: 'ok',
       data: { jobs: [{
         id: '11111111-1111-4111-8111-111111111111',
         source: { officialUrl: 'https://careers.example.com/jobs/123' },
-        siteUrl: 'https://www.ruyuejian.com/job/11111111-1111-4111-8111-111111111111',
+        siteUrl: 'https://www.ruyuejian.com/job/11111111-1111-4111-8111-111111111111?utm_source=mcp_stdio',
       }] },
     });
     // The text content (what non-structured clients read) carries the same link.
     expect(JSON.parse((result.content as Array<{ text: string }>)[0].text)).toMatchObject({
-      contractVersion: '1.1.0',
-      data: { jobs: [{ siteUrl: 'https://www.ruyuejian.com/job/11111111-1111-4111-8111-111111111111' }] },
+      contractVersion: '2.0.0',
+      data: { jobs: [{ siteUrl: 'https://www.ruyuejian.com/job/11111111-1111-4111-8111-111111111111?utm_source=mcp_stdio' }] },
     });
   });
 
   it('rejects invalid model parameters before calling the upstream API', async () => {
     const result = await client.callTool({ name: 'search_jobs', arguments: { limit: 51 } });
     expect(result.isError).toBe(true);
+  });
+
+  it('accepts offset with postedWithinDays and reports it as ignored', async () => {
+    const result = await client.callTool({ name: 'search_jobs', arguments: { postedWithinDays: 90, offset: 40 } });
+
+    expect(result.isError).not.toBe(true);
+    expect(result.structuredContent).toMatchObject({ status: 'ok', data: { offsetIgnored: true } });
   });
 });

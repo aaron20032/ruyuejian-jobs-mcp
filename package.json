@@ -1,6 +1,6 @@
 {
   "name": "ruyuejian-jobs-mcp",
-  "version": "0.1.4",
+  "version": "0.2.2",
   "mcpName": "com.ruyuejian/ruyuejian-jobs-mcp",
   "description": "Search China tech jobs from official company career pages with traceable sources and daily refresh.",
   "type": "module",
@@ -36,5 +36,8 @@
     "type": "git",
     "url": "git+https://github.com/aaron20032/ruyuejian-jobs-mcp.git"
   },
-  "homepage": "https://github.com/aaron20032/ruyuejian-jobs-mcp"
+  "bugs": {
+    "url": "https://github.com/aaron20032/ruyuejian-jobs-mcp/issues"
+  },
+  "homepage": "https://www.ruyuejian.com/mcp"
 }

@@ -6,20 +6,18 @@ const jobTitle = z.string().trim().min(1).max(80).optional()
 const city = z.string().trim().min(1).max(40).optional()
   .describe('City or location name as written by users, for example "北京". Do not convert it to a slug.');
 const recruitmentType = z.enum(['social', 'campus', 'intern']).optional()
-  .describe('Recruitment type: social, campus, or intern.');
+  .describe('Recruitment type. Internship postings are stored under campus, so "intern" is applied as "campus"; the response reports the applied value.');
 
 export const SearchJobsInputSchema = z.object({
   query: jobTitle,
   city,
-  company: z.string().trim().min(1).max(80).optional().describe('Company name or distinctive substring, for example "腾讯".'),
+  company: z.string().trim().min(1).max(80).optional().describe('Company name or distinctive substring, for example "腾讯". Matching is a substring match, so "腾讯" can also return "腾讯音乐".'),
   recruitmentType,
   limit: z.number().int().min(1).max(MAX_PAGE_SIZE).default(20).describe('Maximum jobs to return.'),
-  offset: z.number().int().min(0).max(10_000).default(0).describe('Zero-based upstream page offset. Must be 0 with postedWithinDays.'),
+  offset: z.number().int().min(0).max(10_000).default(0)
+    .describe('Zero-based upstream page offset. Ignored (and reported as offsetIgnored) when postedWithinDays is set.'),
   postedWithinDays: z.number().int().min(1).max(90).optional()
-    .describe('Rolling N*24-hour window measured from official publication time, falling back to first-seen time. Scans at most 100 upstream records.'),
-}).refine((input) => input.postedWithinDays === undefined || input.offset === 0, {
-  message: 'offset must be 0 when postedWithinDays is used; date-filtered results do not support exhaustive pagination.',
-  path: ['offset'],
+    .describe('Rolling N*24-hour window measured from official publication time, falling back to first-seen time. Scans at most 100 newest-created upstream records; coverage is partial unless every upstream record was scanned.'),
 });
 
 export const JobIdInputSchema = z.object({
@@ -30,7 +28,8 @@ export const ListCompaniesInputSchema = z.object({
   query: jobTitle,
   city,
   recruitmentType,
-  limit: z.number().int().min(1).max(100).default(50).describe('Maximum companies to return after aggregation.'),
+  limit: z.number().int().min(1).max(50).default(15)
+    .describe('Maximum companies to return. Without any filter the effective limit is capped at 15.'),
 });
 
 export const EmptyInputSchema = z.object({});
@@ -52,34 +51,40 @@ const JobSchema = z.object({
   category: z.string().nullable(),
   subcategory: z.string().nullable(),
   recruitmentType: z.string().nullable(),
-  skills: z.array(z.string()),
+  skills: z.array(z.string()).describe('Usually empty: most official career pages do not publish skill tags. An empty array is not evidence that no skills are required.'),
   experienceRequired: z.string().nullable(),
   educationRequired: z.string().nullable(),
   source: SourceSchema,
   siteUrl: z.string().url().optional(),
+  titleMatchedQuery: z.boolean().optional()
+    .describe('Present only when a query was supplied: whether the query literally appears in the title. False does not mean the record is unrelated (it may match the description).'),
 });
 
 const JobDetailSchema = JobSchema.extend({
   description: z.string(),
-  salaryMin: z.number().nullable(),
+  salaryMin: z.number().nullable().describe('Often null: most official pages do not publish salary. Null is not evidence of unpaid work.'),
   salaryMax: z.number().nullable(),
 });
 
 const DateFilterSchema = z.object({
   requestedDays: z.number(),
   windowStart: z.string(),
-  coverage: z.enum(['complete', 'partial']),
+  coverage: z.enum(['complete', 'partial']).describe('"complete" only when every upstream record was scanned; otherwise "partial".'),
+  coverageBasis: z.enum(['all_upstream_scanned', 'bounded_created_at_scan']),
+  scannedOldestAt: z.string().nullable().describe('Oldest publication/first-seen time among scanned records. Informational only; it does not prove full date-window coverage.'),
   excludedUnknownDate: z.number(),
 });
 
 const SearchDataSchema = z.object({
   query: z.record(z.string(), z.unknown()),
   jobs: z.array(JobSchema),
-  upstreamTotal: z.number(),
+  upstreamTotal: z.number().describe('Upstream matches before the postedWithinDays filter. It is not the number of jobs inside the date window.'),
+  upstreamTotalScope: z.literal('all_dates'),
   scanned: z.number(),
   matchedInScannedSet: z.number(),
   returned: z.number(),
   nextOffset: z.number().nullable(),
+  offsetIgnored: z.boolean(),
   dateFilter: DateFilterSchema.nullable(),
 });
 
@@ -91,22 +96,39 @@ const CompanySchema = z.object({
   siteUrl: z.string().url().optional(),
   companyType: z.string().nullable(),
   activeJobCount: z.number(),
-  locations: z.array(z.string()),
+  locations: z.array(z.string()).describe('Cities within the current filter set, truncated. Not a city dictionary.'),
+  locationsCount: z.number().describe('Number of distinct locations before truncation.'),
+  locationsTruncated: z.boolean(),
 });
 
 const CompaniesDataSchema = z.object({
   companies: z.array(CompanySchema),
   total: z.number(),
   returned: z.number(),
+  limitApplied: z.number(),
+  unfilteredLimitCapped: z.boolean(),
+  recruitmentTypeRequested: z.enum(['social', 'campus', 'intern']).optional(),
+  recruitmentTypeApplied: z.enum(['social', 'campus']).optional(),
+});
+
+const RecentCampusJobSchema = z.object({
+  id: z.string(),
+  title: z.string(),
+  company: z.string(),
+  location: z.string(),
+  postedAt: z.string().nullable(),
+  siteUrl: z.string().url().optional(),
 });
 
 const CampusDataSchema = z.object({
   asOf: z.string(),
   year: z.number(),
+  timelineAvailable: z.boolean(),
   totals: z.object({
     timelineCompanies: z.number(),
-    campusJobsActive: z.number(),
-    campusJobsNew7d: z.number(),
+    campusCompaniesActive: z.number().describe('Companies with active campus jobs.'),
+    campusJobsActive: z.number().nullable().describe('Active campus job rows; null until the upstream API exposes the true job count.'),
+    campusJobsNew7d: z.number().describe('Campus job rows first seen upstream in the last 7 days (not official publication dates).'),
   }),
   timeline: z.array(z.object({
     company: z.string(),
@@ -124,6 +146,7 @@ const CampusDataSchema = z.object({
     campusActive: z.number(),
     campusNew7d: z.number(),
   })),
+  recentCampusJobs: z.array(RecentCampusJobSchema).describe('Active campus postings returned when no schedule data exists. They carry no application dates; use get_job_detail for officialUrl.'),
 });
 
 const MetaSchema = z.object({
@@ -139,7 +162,12 @@ function envelope<T extends z.ZodType>(dataSchema: T) {
     data: dataSchema.nullable(),
     meta: MetaSchema,
     reason: z.object({ code: z.string(), message: z.string() }).optional(),
-    error: z.object({ code: z.string(), message: z.string(), retryable: z.boolean() }).optional(),
+    error: z.object({
+      code: z.string(),
+      message: z.string(),
+      retryable: z.boolean(),
+      registerUrl: z.string().url().optional().describe('Present on REGISTRATION_REQUIRED: sign-in page for a higher allowance.'),
+    }).optional(),
     agentInstructions: z.array(z.string()),
   });
 }
