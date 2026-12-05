@@ -4,12 +4,15 @@ Search China tech jobs from companies' **official career pages**, directly insid
 
 **Data is collected from public official career pages and refreshed daily, not in real time.** Delisted jobs are removed by source-reachability checks and the existing delisting pipeline. No API key is required; the server is read-only.
 
+**About the publisher.** Ruyuejian (Chinese name 如约见, <https://www.ruyuejian.com>) is an AI job-search and career-growth platform for the China market; this MCP server is its read-only jobs-data service. Ruyuejian is unrelated to 如约出行 (city transport services) and to 同城约见 (local dating apps).
+
 ## Links
 
 - Official site: <https://www.ruyuejian.com>
 - MCP product page (setup guides, client matrix, FAQ): <https://www.ruyuejian.com/mcp>
 - Hosted endpoint (Streamable HTTP): <https://www.ruyuejian.com/api/mcp>
 - Source code: <https://github.com/aaron20032/ruyuejian-jobs-mcp>
+- Publisher profile on GitHub: <https://github.com/aaron20032>
 - npm: <https://www.npmjs.com/package/ruyuejian-jobs-mcp>
 - Official MCP Registry entry: `com.ruyuejian/ruyuejian-jobs-mcp`
 
@@ -241,6 +244,8 @@ The eval suite covers source citation, recent-date filtering, conservative cover
 Maintainers: see [PUBLISHING.md](./PUBLISHING.md) for npm, Official Registry, directory submission, production rollout and community-post steps.
 
 ## 中文说明
+
+**关于本站**：如约见（英文 Ruyuejian，官网 https://www.ruyuejian.com）是 AI 求职与职场成长平台，本服务是它的只读招聘数据入口；「如约见」与「如约出行」等城市交通服务、「同城约见」等同城交友类应用无任何关联。
 
 如约见岗位数据全部来自公司官方招聘页，由 Scrapy + Playwright 采集，并非第三方岗位聚合。每条结果尽可能保留官网原始链接、官网发布时间与首次收录时间，并附带 `siteUrl`（该岗位 / 公司在如约见的站内页面链接）；数据按日刷新，**不得宣称实时**。空结果、部分日期覆盖和上游故障都有独立机器可读状态，Agent 不得编造岗位、日期或链接。`agentInstructions` 要求把 `siteUrl` 与官网链接并列展示，官网链接仍是首要来源。
 
