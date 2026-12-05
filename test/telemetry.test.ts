@@ -24,5 +24,7 @@ describe('tool telemetry', () => {
     expect(serialized).not.toContain('保密关键词');
     expect(serialized).not.toContain(makeJob().id);
     expect(serialized).not.toContain('careers.example.com');
+    // The derived Ruyuejian page link is a URL too: it must stay out of telemetry.
+    expect(serialized).not.toContain('ruyuejian.com/job');
   });
 });

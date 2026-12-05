@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { JobsApi, withClientIp } from '../src/api.js';
-import { MAX_REQUESTS_PER_MINUTE } from '../src/contract.js';
+import { MAX_REQUESTS_PER_MINUTE, REGISTRATION_URL } from '../src/contract.js';
 
 describe('JobsApi', () => {
   it('maps model-friendly inputs to the public API without credentials', async () => {
@@ -15,7 +15,7 @@ describe('JobsApi', () => {
     expect(Object.fromEntries(url.searchParams)).toMatchObject({
       job_title: '前端', location: '北京', company_name: '腾讯', recruitment_type: 'social', sort: 'latest', limit: '20', offset: '40',
     });
-    expect(options.headers).toMatchObject({ Accept: 'application/json', 'User-Agent': 'ruyuejian-jobs-mcp/0.1.4' });
+    expect(options.headers).toMatchObject({ Accept: 'application/json', 'User-Agent': 'ruyuejian-jobs-mcp/0.2.2' });
     expect(options.headers).not.toHaveProperty('Authorization');
   });
 
@@ -60,5 +60,42 @@ describe('JobsApi', () => {
     await expect(api.listCompanies({})).rejects.toMatchObject({ code: 'LOCAL_RATE_LIMITED', retryable: true });
     clock += 60_001;
     await expect(api.listCompanies({})).resolves.toEqual([]);
+  });
+
+  it('surfaces the backend quota gate as REGISTRATION_REQUIRED with its copy and sign-in link', async () => {
+    const fetchMock = vi.fn(async () => new Response(JSON.stringify({
+      success: false, error: '今日浏览量已达上限，登录后可获得更高额度', code: 'JOBS_QUOTA_EXCEEDED', retryAfter: 3600,
+    }), { status: 429 }));
+    const api = new JobsApi('https://example.test/api', fetchMock);
+
+    await expect(api.listJobs({ limit: 20, offset: 0 })).rejects.toMatchObject({
+      code: 'REGISTRATION_REQUIRED',
+      message: '今日浏览量已达上限，登录后可获得更高额度',
+      retryable: false,
+      registerUrl: REGISTRATION_URL,
+    });
+  });
+
+  it('marks a deny-list block as a non-retryable policy state, not an outage', async () => {
+    const fetchMock = vi.fn(async () => new Response(JSON.stringify({
+      success: false, error: '访问已受限，如有疑问请联系如约见', code: 'JOBS_ACCESS_DENIED',
+    }), { status: 429 }));
+    const api = new JobsApi('https://example.test/api', fetchMock);
+
+    await expect(api.listCompanies({})).rejects.toMatchObject({ code: 'ACCESS_DENIED', retryable: false });
+  });
+
+  it('keeps edge 429 and 5xx failures retryable, and 4xx rejections non-retryable', async () => {
+    const html429 = vi.fn(async () => new Response('<html>too many</html>', { status: 429 }));
+    await expect(new JobsApi('https://example.test/api', html429).listCompanies({}))
+      .rejects.toMatchObject({ code: 'UPSTREAM_UNAVAILABLE', retryable: true });
+
+    const badGateway = vi.fn(async () => new Response('', { status: 502 }));
+    await expect(new JobsApi('https://example.test/api', badGateway).listCompanies({}))
+      .rejects.toMatchObject({ code: 'UPSTREAM_UNAVAILABLE', retryable: true });
+
+    const badRequest = vi.fn(async () => new Response(JSON.stringify({ success: false }), { status: 400 }));
+    await expect(new JobsApi('https://example.test/api', badRequest).listCompanies({}))
+      .rejects.toMatchObject({ code: 'UPSTREAM_REJECTED', retryable: false });
   });
 });

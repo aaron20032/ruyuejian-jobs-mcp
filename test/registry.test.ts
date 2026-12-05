@@ -22,4 +22,14 @@ describe('official registry metadata', () => {
     // stdio stays available as the local fallback package.
     expect(server.packages[0].transport).toMatchObject({ type: 'stdio' });
   });
+
+  it('points websiteUrl and icons at the official site for downstream directories', () => {
+    expect(server.websiteUrl).toBe('https://www.ruyuejian.com/mcp');
+    expect(Array.isArray(server.icons)).toBe(true);
+    expect(server.icons.length).toBeGreaterThan(0);
+    for (const icon of server.icons) {
+      expect(icon.src.startsWith('https://www.ruyuejian.com/')).toBe(true);
+      expect(icon.mimeType).toBe('image/png');
+    }
+  });
 });

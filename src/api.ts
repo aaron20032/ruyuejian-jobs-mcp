@@ -1,8 +1,9 @@
-import { MAX_REQUESTS_PER_MINUTE } from './contract.js';
+import { MAX_REQUESTS_PER_MINUTE, REGISTRATION_URL, SITE_BASE_URL } from './contract.js';
 
 // Canonical www host (apex ruyuejian.com 301-redirects every path to www; using the
-// canonical host removes the redirect hop and the redirect dependency).
-export const DEFAULT_API_BASE_URL = 'https://www.ruyuejian.com/api';
+// canonical host removes the redirect hop and the redirect dependency). Derived from the
+// same origin that backs `siteUrl` so the two can never drift apart.
+export const DEFAULT_API_BASE_URL = `${SITE_BASE_URL}/api`;
 
 export interface UpstreamJob {
   id: string;
@@ -33,6 +34,9 @@ export interface UpstreamJobDetail extends UpstreamJob {
   postedAt?: string;
   sourceUrl?: string | null;
   sourceName?: string | null;
+  /** Added by the detail endpoint after 2026-12; absent on older builds. */
+  recruitmentType?: string | null;
+  sourcePostedAt?: string | null;
 }
 
 export interface UpstreamCompany {
@@ -48,6 +52,8 @@ export interface UpstreamCampusTimeline {
   year: number;
   totals: {
     timelineCompanies: number;
+    /** Present only after the upstream starts reporting the true campus job-row count. */
+    campusCompaniesActive?: number;
     campusJobsActive: number;
     campusJobsNew7d: number;
   };
@@ -66,6 +72,13 @@ export interface UpstreamCampusTimeline {
     }>;
     campusActive: number;
     campusNew7d: number;
+  }>;
+  recentCampusJobs?: Array<{
+    id: string;
+    title: string;
+    company: string;
+    location: string;
+    postedAt: string;
   }>;
 }
 
@@ -108,9 +121,24 @@ export class ApiError extends Error {
     public readonly code: string,
     message: string,
     public readonly retryable: boolean,
+    /** Where the caller can sign in for a higher allowance (REGISTRATION_REQUIRED only). */
+    public readonly registerUrl?: string,
   ) {
     super(message);
     this.name = 'ApiError';
+  }
+}
+
+/** Backend quota/denial bodies are `{ success:false, error:<human copy>, code:<machine code> }`. */
+async function upstreamErrorCode(response: Response): Promise<{ code?: string; message?: string }> {
+  try {
+    const body = await response.json() as { code?: unknown; error?: unknown };
+    return {
+      ...(typeof body.code === 'string' ? { code: body.code } : {}),
+      ...(typeof body.error === 'string' ? { message: body.error } : {}),
+    };
+  } catch {
+    return {};
   }
 }
 
@@ -195,7 +223,7 @@ export class JobsApi implements JobsGateway {
       const response = await this.fetchImpl(url, {
         headers: {
           Accept: 'application/json',
-          'User-Agent': 'ruyuejian-jobs-mcp/0.1.4',
+          'User-Agent': 'ruyuejian-jobs-mcp/0.2.2',
           // The jobs API trusts exactly one proxy hop (this process), so one entry is the whole chain.
           ...(ctx?.clientIp ? { 'X-Forwarded-For': ctx.clientIp } : {}),
         },
@@ -203,6 +231,20 @@ export class JobsApi implements JobsGateway {
       });
       if (allowNotFound && response.status === 404) return null as T;
       if (!response.ok) {
+        // The backend already writes actionable copy for its quota/denial gates; dropping it turned a
+        // "sign in for a higher allowance" state into a generic retryable outage.
+        const upstream = await upstreamErrorCode(response);
+        if (upstream.code === 'JOBS_QUOTA_EXCEEDED') {
+          throw new ApiError(
+            'REGISTRATION_REQUIRED',
+            upstream.message ?? 'The daily anonymous allowance is exhausted; sign in for a higher allowance.',
+            false,
+            REGISTRATION_URL,
+          );
+        }
+        if (upstream.code === 'JOBS_ACCESS_DENIED') {
+          throw new ApiError('ACCESS_DENIED', upstream.message ?? 'Access to the jobs API is restricted for this caller.', false);
+        }
         const retryable = response.status === 429 || response.status >= 500;
         throw new ApiError(
           retryable ? 'UPSTREAM_UNAVAILABLE' : 'UPSTREAM_REJECTED',

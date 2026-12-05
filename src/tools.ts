@@ -5,7 +5,9 @@ import {
   DATA_REFRESH,
   DATA_SOURCE,
   DATE_SCAN_LIMIT,
+  SITE_BASE_URL,
   ToolEnvelope,
+  mcpUtmSource,
 } from './contract.js';
 import { JobIdInput, ListCompaniesInput, SearchJobsInput } from './schemas.js';
 
@@ -30,6 +32,10 @@ interface Job {
   experienceRequired: string | null;
   educationRequired: string | null;
   source: Source;
+  /** Page on Ruyuejian; omitted (never invented) when the upstream id is not a canonical UUID. */
+  siteUrl?: string;
+  /** Present only when the call supplied a query; literal substring match on the title. */
+  titleMatchedQuery?: boolean;
 }
 
 interface JobDetail extends Job {
@@ -42,20 +48,40 @@ interface CompaniesData {
   companies: Array<{
     name: string;
     slug: string | null;
+    /** Page on Ruyuejian; omitted (never invented) when the upstream slug is not well-formed. */
+    siteUrl?: string;
     companyType: string | null;
     activeJobCount: number;
     locations: string[];
+    locationsCount: number;
+    locationsTruncated: boolean;
   }>;
   total: number;
   returned: number;
+  limitApplied: number;
+  unfilteredLimitCapped: boolean;
+  recruitmentTypeRequested?: 'social' | 'campus' | 'intern';
+  recruitmentTypeApplied?: 'social' | 'campus';
+}
+
+interface RecentCampusJob {
+  id: string;
+  title: string;
+  company: string;
+  location: string;
+  postedAt: string | null;
+  siteUrl?: string;
 }
 
 interface CampusTimelineData {
   asOf: string;
   year: number;
+  timelineAvailable: boolean;
   totals: {
     timelineCompanies: number;
-    campusJobsActive: number;
+    campusCompaniesActive: number;
+    /** Null until the upstream API exposes the true job count. */
+    campusJobsActive: number | null;
     campusJobsNew7d: number;
   };
   timeline: Array<{
@@ -74,22 +100,36 @@ interface CampusTimelineData {
     campusActive: number;
     campusNew7d: number;
   }>;
+  recentCampusJobs: RecentCampusJob[];
 }
 
 interface SearchData {
   query: Record<string, unknown>;
   jobs: Job[];
   upstreamTotal: number;
+  upstreamTotalScope: 'all_dates';
   scanned: number;
   matchedInScannedSet: number;
   returned: number;
   nextOffset: number | null;
+  offsetIgnored: boolean;
   dateFilter: {
     requestedDays: number;
     windowStart: string;
     coverage: 'complete' | 'partial';
+    coverageBasis: 'all_upstream_scanned' | 'bounded_created_at_scan';
+    scannedOldestAt: string | null;
     excludedUnknownDate: number;
   } | null;
+}
+
+const LOCATION_CAP = 8;
+const UNFILTERED_COMPANY_LIMIT = 15;
+
+/** Internship postings are stored under campus; the upstream database never contains "intern". */
+function applyRecruitmentType(value: 'social' | 'campus' | 'intern' | undefined): 'social' | 'campus' | undefined {
+  if (value === 'intern') return 'campus';
+  return value;
 }
 
 function isoOrNull(value: unknown): string | null {
@@ -108,18 +148,39 @@ function officialUrl(value: unknown): string | null {
   }
 }
 
+// siteUrl is derived, never invented: the upstream id/slug is interpolated into a URL, so only a
+// canonical shape qualifies (hex-and-dashes UUID; lowercase slug). Anything else omits the field
+// rather than guessing a path or letting path/query fragments leak into the link.
+const JOB_UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+const COMPANY_SLUG_RE = /^[a-z0-9][a-z0-9-]*$/;
+
+function jobSiteUrl(id: unknown): string | undefined {
+  return typeof id === 'string' && JOB_UUID_RE.test(id)
+    ? `${SITE_BASE_URL}/job/${id}?utm_source=${mcpUtmSource()}`
+    : undefined;
+}
+
+function companySiteUrl(slug: unknown): string | undefined {
+  return typeof slug === 'string' && COMPANY_SLUG_RE.test(slug)
+    ? `${SITE_BASE_URL}/company/${slug}?utm_source=${mcpUtmSource()}`
+    : undefined;
+}
+
 function mapSource(job: UpstreamJob | UpstreamJobDetail): Source {
   const detail = job as UpstreamJobDetail;
   return {
     officialUrl: officialUrl(job.source_url ?? detail.sourceUrl),
     sourceName: job.source_name ?? detail.sourceName ?? '公司招聘官网',
-    publishedAt: isoOrNull(job.source_posted_at),
+    // Detail responses historically omitted source_posted_at; accept the camelCase alias once
+    // the upstream detail ships it.
+    publishedAt: isoOrNull(job.source_posted_at ?? detail.sourcePostedAt),
     firstSeenAt: isoOrNull(job.posted_at ?? detail.postedAt),
     urlDowngradedToListing: Boolean(job.source_url_downgraded_at),
   };
 }
 
 function mapJob(job: UpstreamJob): Job {
+  const siteUrl = jobSiteUrl(job.id);
   return {
     id: job.id,
     title: job.title,
@@ -133,6 +194,7 @@ function mapJob(job: UpstreamJob): Job {
     experienceRequired: job.experience_required ?? null,
     educationRequired: job.education_required ?? null,
     source: mapSource(job),
+    ...(siteUrl ? { siteUrl } : {}),
   };
 }
 
@@ -150,15 +212,23 @@ export async function searchJobs(
   now: () => Date = () => new Date(),
 ): Promise<ToolEnvelope<SearchData>> {
   const current = now();
+  const appliedRecruitmentType = applyRecruitmentType(input.recruitmentType);
+  const offsetIgnored = input.postedWithinDays !== undefined && input.offset !== 0;
   const result = await gateway.listJobs({
     jobTitle: input.query,
     location: input.city,
     companyName: input.company,
-    recruitmentType: input.recruitmentType,
+    recruitmentType: appliedRecruitmentType,
     limit: input.postedWithinDays ? DATE_SCAN_LIMIT : input.limit,
-    offset: input.offset,
+    offset: offsetIgnored ? 0 : input.offset,
   });
-  const mapped = result.jobs.map(mapJob);
+  const queryLower = input.query?.toLowerCase();
+  const mapped = result.jobs.map((job) => {
+    const base = mapJob(job);
+    return queryLower === undefined
+      ? base
+      : { ...base, titleMatchedQuery: base.title.toLowerCase().includes(queryLower) };
+  });
   let candidates = mapped;
   let dateFilter: SearchData['dateFilter'] = null;
   let excludedUnknownDate = 0;
@@ -173,13 +243,24 @@ export async function searchJobs(
       }
       return Date.parse(date) >= cutoffTime;
     });
-    const lastDate = mapped.at(-1)?.source.publishedAt ?? mapped.at(-1)?.source.firstSeenAt;
-    const reachedOlderRecords = lastDate !== undefined && (lastDate === null || Date.parse(lastDate) < cutoffTime);
-    const scannedAll = result.jobs.length >= result.total || reachedOlderRecords;
+    const scannedDates = mapped
+      .map((job) => job.source.publishedAt ?? job.source.firstSeenAt)
+      .filter((date): date is string => date !== null)
+      .map((date) => Date.parse(date))
+      .filter((time) => Number.isFinite(time));
+    const scannedOldestAt = scannedDates.length
+      ? new Date(Math.min(...scannedDates)).toISOString()
+      : null;
+    // Upstream latest ordering is by created_at while the date window reads publication/first-seen
+    // time. "The last scanned record is old" therefore cannot prove full coverage; only a scan of
+    // every upstream record can.
+    const scannedAll = result.jobs.length >= result.total;
     dateFilter = {
       requestedDays: input.postedWithinDays,
       windowStart: new Date(cutoffTime).toISOString(),
       coverage: scannedAll ? 'complete' : 'partial',
+      coverageBasis: scannedAll ? 'all_upstream_scanned' : 'bounded_created_at_scan',
+      scannedOldestAt,
       excludedUnknownDate,
     };
   }
@@ -193,34 +274,48 @@ export async function searchJobs(
       ...(input.query ? { title: input.query } : {}),
       ...(input.city ? { city: input.city } : {}),
       ...(input.company ? { company: input.company } : {}),
-      ...(input.recruitmentType ? { recruitmentType: input.recruitmentType } : {}),
+      ...(input.recruitmentType ? { recruitmentTypeRequested: input.recruitmentType } : {}),
+      ...(appliedRecruitmentType ? { recruitmentTypeApplied: appliedRecruitmentType } : {}),
     },
     jobs,
     upstreamTotal: result.total,
+    upstreamTotalScope: 'all_dates',
     scanned: result.jobs.length,
     matchedInScannedSet: candidates.length,
     returned: jobs.length,
     nextOffset,
+    offsetIgnored,
     dateFilter,
   };
   const partial = dateFilter?.coverage === 'partial';
+  const titleMismatch = queryLower !== undefined && jobs.some((job) => job.titleMatchedQuery === false);
+  // Without server-side scan metadata, "no upstream rows" and "filters too narrow" collapse into the
+  // same empty response; only the date-filter case can separate being out of the window from absent
+  // data, so the other cases state the ambiguity instead of guessing.
+  let emptyCode: 'NO_UPSTREAM_DATA' | 'NO_MATCHING_JOBS' | 'NO_JOBS_IN_DATE_RANGE' = 'NO_MATCHING_JOBS';
+  if (jobs.length === 0) {
+    if (input.postedWithinDays && result.jobs.length > 0) emptyCode = 'NO_JOBS_IN_DATE_RANGE';
+    else if (result.total > 0) emptyCode = 'NO_MATCHING_JOBS';
+    else emptyCode = 'NO_UPSTREAM_DATA';
+  }
+  const emptyMessage = {
+    NO_UPSTREAM_DATA: 'The upstream dataset returned no records for these filters.',
+    NO_MATCHING_JOBS: 'No active jobs matched the supplied filters; they may be too narrow or the offset may be beyond the result set.',
+    NO_JOBS_IN_DATE_RANGE: 'No matching jobs were found in the requested date window within the scanned set.',
+  }[emptyCode];
   const extra = [
+    'upstreamTotal counts every upstream match before postedWithinDays; never present it as the number of jobs inside the date window.',
+    ...(offsetIgnored ? ['offset was ignored because date-filtered results do not support pagination.'] : []),
     ...(partial ? ['Date-filtered coverage is partial; never describe these results as exhaustive.'] : []),
-    ...(jobs.length === 0 ? ['Do not fabricate alternatives. Suggest broadening the title keyword, removing filters, or checking list_companies.'] : []),
+    ...(titleMismatch ? ['Some returned jobs matched outside the title; do not present upstreamTotal as the exact count of the requested role.'] : []),
+    ...(jobs.length === 0 ? [emptyMessage, 'Do not fabricate alternatives. Suggest broadening the title keyword, removing filters, or checking list_companies.'] : []),
   ];
   return {
     contractVersion: CONTRACT_VERSION,
     status: jobs.length ? 'ok' : 'no_results',
     data,
     meta: meta(current),
-    ...(jobs.length === 0 ? {
-      reason: {
-        code: input.postedWithinDays ? 'NO_JOBS_IN_DATE_RANGE' : 'NO_MATCHING_JOBS',
-        message: input.postedWithinDays
-          ? 'No matching jobs were found in the requested date window within the scanned set.'
-          : 'No active jobs matched the supplied filters.',
-      },
-    } : {}),
+    ...(jobs.length === 0 ? { reason: { code: emptyCode, message: emptyMessage } } : {}),
     agentInstructions: instructions(...extra),
   };
 }
@@ -247,6 +342,9 @@ export async function getJobDetail(
     job: {
       ...base,
       companySlug: job.companySlug ?? base.companySlug,
+      // Recruitment type and official publication time are not returned by older detail builds;
+      // accept the camelCase aliases and let search_jobs metadata fill the gap.
+      recruitmentType: job.recruitment_type ?? job.recruitmentType ?? base.recruitmentType,
       experienceRequired: job.experienceRequired ?? base.experienceRequired,
       educationRequired: job.educationRequired ?? base.educationRequired,
       description: job.description ?? '',
@@ -255,12 +353,19 @@ export async function getJobDetail(
       source: mapSource(job),
     },
   };
+  const missing = [
+    data.job.source.publishedAt === null ? 'official publication time' : null,
+    data.job.recruitmentType === null ? 'recruitment type' : null,
+  ].filter((value): value is string => value !== null);
+  const extra = missing.length
+    ? [`This detail response does not carry ${missing.join(' and ')} (null or absent). Null is not evidence of a missing value; preserve and merge metadata from the search_jobs record with the same id.`]
+    : [];
   return {
     contractVersion: CONTRACT_VERSION,
     status: 'ok' as const,
     data,
     meta: meta(current),
-    agentInstructions: instructions(),
+    agentInstructions: instructions(...extra),
   };
 }
 
@@ -269,26 +374,54 @@ export async function listCompanies(
   gateway: JobsGateway,
   now: () => Date = () => new Date(),
 ): Promise<ToolEnvelope<CompaniesData>> {
+  const appliedRecruitmentType = applyRecruitmentType(input.recruitmentType);
   const companies = await gateway.listCompanies({
     jobTitle: input.query,
     location: input.city,
-    recruitmentType: input.recruitmentType,
+    recruitmentType: appliedRecruitmentType,
   });
-  const mapped = companies.map((company) => ({
-    name: company.company,
-    slug: company.slug,
-    companyType: company.company_type,
-    activeJobCount: company.job_count,
-    locations: company.locations,
-  }));
+  const mapped = companies.map((company) => {
+    const siteUrl = companySiteUrl(company.slug);
+    const rawLocations = Array.isArray(company.locations) ? company.locations : [];
+    // Bounded work: sorting tens of thousands of store-name "locations" is unnecessary when only
+    // the first few are returned. Upstream order is preserved; the slice is then sorted for stable output.
+    const sortedLocations = rawLocations.slice(0, LOCATION_CAP).sort((a, b) => a.localeCompare(b, 'zh-Hans-CN'));
+    return {
+      name: company.company,
+      slug: company.slug,
+      companyType: company.company_type,
+      activeJobCount: company.job_count,
+      locations: sortedLocations,
+      locationsCount: rawLocations.length,
+      locationsTruncated: rawLocations.length > LOCATION_CAP,
+      ...(siteUrl ? { siteUrl } : {}),
+    };
+  });
+  const hasFilter = Boolean(input.query || input.city || input.recruitmentType);
+  const limitApplied = hasFilter ? input.limit : Math.min(input.limit, UNFILTERED_COMPANY_LIMIT);
+  const unfilteredLimitCapped = !hasFilter && input.limit > limitApplied;
   const current = now();
+  const extra = [
+    'Use search_jobs with the company field to retrieve actual postings; never infer postings from activeJobCount.',
+    `Each company lists at most ${LOCATION_CAP} locations plus locationsCount; locations reflect only the current filter set and are not a city dictionary.`,
+    ...(unfilteredLimitCapped ? [`An unfiltered company listing was capped at ${limitApplied} companies; add city, query or recruitmentType for deeper coverage.`] : []),
+    ...(input.recruitmentType === 'intern' ? ['Internship postings are stored under campus; recruitmentType=intern was applied as campus and does not guarantee only internship roles.'] : []),
+  ];
   return {
     contractVersion: CONTRACT_VERSION,
     status: mapped.length ? 'ok' as const : 'no_results' as const,
-    data: { companies: mapped.slice(0, input.limit), total: mapped.length, returned: Math.min(mapped.length, input.limit) },
+    data: {
+      companies: mapped.slice(0, limitApplied),
+      total: mapped.length,
+      returned: Math.min(mapped.length, limitApplied),
+      limitApplied,
+      unfilteredLimitCapped,
+      ...(input.recruitmentType ? { recruitmentTypeRequested: input.recruitmentType } : {}),
+      ...(appliedRecruitmentType ? { recruitmentTypeApplied: appliedRecruitmentType } : {}),
+    },
     meta: meta(current),
     ...(mapped.length === 0 ? { reason: { code: 'NO_MATCHING_COMPANIES', message: 'No companies matched the supplied filters.' } } : {}),
-    agentInstructions: instructions('Use search_jobs with the company field to retrieve actual postings; never infer postings from activeJobCount.'),
+    agentInstructions: instructions(...extra),
   };
 }
 
@@ -298,10 +431,32 @@ export async function getCampusTimeline(
 ): Promise<ToolEnvelope<CampusTimelineData>> {
   const timeline = await gateway.getCampusTimeline();
   const current = now();
-  const data = {
+  const rawTotals = timeline.totals;
+  const hasCompanyCount = typeof rawTotals.campusCompaniesActive === 'number';
+  const campusCompaniesActive = typeof rawTotals.campusCompaniesActive === 'number'
+    ? rawTotals.campusCompaniesActive
+    : rawTotals.campusJobsActive;
+  const recentCampusJobs = (timeline.recentCampusJobs ?? []).map((job) => {
+    const siteUrl = jobSiteUrl(job.id);
+    return {
+      id: job.id,
+      title: job.title,
+      company: job.company,
+      location: job.location || '',
+      postedAt: isoOrNull(job.postedAt),
+      ...(siteUrl ? { siteUrl } : {}),
+    };
+  });
+  const data: CampusTimelineData = {
     asOf: timeline.asOf,
     year: timeline.year,
-    totals: timeline.totals,
+    timelineAvailable: timeline.timeline.length > 0,
+    totals: {
+      timelineCompanies: timeline.totals.timelineCompanies,
+      campusCompaniesActive,
+      campusJobsActive: hasCompanyCount ? (rawTotals.campusJobsActive ?? null) : null,
+      campusJobsNew7d: timeline.totals.campusJobsNew7d,
+    },
     timeline: timeline.timeline.map((company) => ({
       ...company,
       phases: company.phases.map((phase) => ({
@@ -314,14 +469,30 @@ export async function getCampusTimeline(
         note: phase.note,
       })),
     })),
+    recentCampusJobs,
   };
+  const timelineAvailable = data.timelineAvailable;
+  const status = timelineAvailable || recentCampusJobs.length ? 'ok' as const : 'no_results' as const;
+  const extra = [
+    'Respect each phase confidence value and do not infer missing application dates.',
+    ...(timelineAvailable ? [] : [
+      'No campus schedule records exist. The recentCampusJobs list contains active postings only, without application dates; call get_job_detail to obtain an officialUrl.',
+    ]),
+  ];
   return {
     contractVersion: CONTRACT_VERSION,
-    status: data.timeline.length ? 'ok' as const : 'no_results' as const,
+    status,
     data,
     meta: meta(current),
-    ...(data.timeline.length === 0 ? { reason: { code: 'NO_CAMPUS_TIMELINE_DATA', message: 'No campus timeline records are currently available.' } } : {}),
-    agentInstructions: instructions('Respect each phase confidence value and do not infer missing application dates.'),
+    ...(timelineAvailable ? {} : {
+      reason: {
+        code: 'NO_CAMPUS_TIMELINE_DATA',
+        message: recentCampusJobs.length
+          ? 'No campus timeline records are available; recentCampusJobs are active postings without dates.'
+          : 'No campus timeline records are currently available.',
+      },
+    }),
+    agentInstructions: instructions(...extra),
   };
 }
 
@@ -332,13 +503,23 @@ export async function executeTool<T>(operation: () => Promise<ToolEnvelope<T>>, 
     const apiError = error instanceof ApiError
       ? error
       : new ApiError('INTERNAL_ERROR', 'The MCP tool could not complete the request.', false);
+    const extra = apiError.code === 'REGISTRATION_REQUIRED'
+      ? ['The anonymous daily allowance is exhausted. Tell the user in their language, share the link in error.registerUrl to sign in for a higher allowance, and do not retry this call today.']
+      : apiError.code === 'ACCESS_DENIED'
+        ? ['This caller is blocked for policy reasons. Say it is not a temporary outage and do not retry.']
+        : ['Report the tool failure honestly. Do not substitute remembered or fabricated job data.'];
     return {
       contractVersion: CONTRACT_VERSION,
       status: 'error',
       data: null,
       meta: meta(now()),
-      error: { code: apiError.code, message: apiError.message, retryable: apiError.retryable },
-      agentInstructions: instructions('Report the tool failure honestly. Do not substitute remembered or fabricated job data.'),
+      error: {
+        code: apiError.code,
+        message: apiError.message,
+        retryable: apiError.retryable,
+        ...(apiError.registerUrl ? { registerUrl: apiError.registerUrl } : {}),
+      },
+      agentInstructions: instructions(...extra),
     };
   }
 }
