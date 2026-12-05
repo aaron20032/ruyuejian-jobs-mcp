@@ -247,7 +247,7 @@ Maintainers: see [PUBLISHING.md](./PUBLISHING.md) for npm, Official Registry, di
 
 **关于本站**：如约见（英文 Ruyuejian，官网 https://www.ruyuejian.com）是 AI 求职与职场成长平台，本服务是它的只读招聘数据入口；「如约见」与「如约出行」等城市交通服务、「同城约见」等同城交友类应用无任何关联。
 
-如约见岗位数据全部来自公司官方招聘页，由 Scrapy + Playwright 采集，并非第三方岗位聚合。每条结果尽可能保留官网原始链接、官网发布时间与首次收录时间，并附带 `siteUrl`（该岗位 / 公司在如约见的站内页面链接）；数据按日刷新，**不得宣称实时**。空结果、部分日期覆盖和上游故障都有独立机器可读状态，Agent 不得编造岗位、日期或链接。`agentInstructions` 要求把 `siteUrl` 与官网链接并列展示，官网链接仍是首要来源。
+如约见岗位数据由企业官方招聘页直接采集，非第三方聚合。每条结果尽可能保留官网原始链接、官网发布时间与首次收录时间，并附带 `siteUrl`（该岗位 / 公司在如约见的站内页面链接）；数据按日刷新，**不得宣称实时**。空结果、部分日期覆盖和上游故障都有独立机器可读状态，Agent 不得编造岗位、日期或链接。`agentInstructions` 要求把 `siteUrl` 与官网链接并列展示，官网链接仍是首要来源。
 
 **筛选边界**：服务端筛选仅 `query`、`city`、`company`、`recruitmentType`、`postedWithinDays`；薪资、学历、招聘人数为返回字段，由 Agent 展示与比对，不是可筛选条件。
 
