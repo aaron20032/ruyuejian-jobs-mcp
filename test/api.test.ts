@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { JobsApi, withClientIp } from '../src/api.js';
-import { MAX_REQUESTS_PER_MINUTE, REGISTRATION_URL } from '../src/contract.js';
+import { MAX_REQUESTS_PER_MINUTE, REGISTRATION_URL, withMcpSurface } from '../src/contract.js';
 
 describe('JobsApi', () => {
   it('maps model-friendly inputs to the public API without credentials', async () => {
@@ -30,6 +30,21 @@ describe('JobsApi', () => {
     expect(headersOf(0)).toMatchObject({ 'X-Forwarded-For': '203.0.113.9' });
     expect(headersOf(1)).not.toHaveProperty('X-Forwarded-For');
     expect(withClientIp(api, undefined)).toBe(api);
+  });
+
+  it('reports the transport surface so the jobs API can weigh caller IPs', async () => {
+    const fetchMock = vi.fn(async () => new Response(JSON.stringify({ success: true, data: { jobs: [], total: 0 } }), { status: 200 }));
+    const api = new JobsApi('https://example.test/api', fetchMock);
+    const surfaceOf = (call: number) => (fetchMock.mock.calls[call] as unknown as [URL, RequestInit])[1].headers['X-Ruyuejian-Mcp-Surface'];
+
+    await api.listJobs({ limit: 20, offset: 0 });
+    await withMcpSurface({ surface: 'hosted', channel: 'baidu' }, () => api.listJobs({ limit: 20, offset: 0 }));
+    await api.listJobs({ limit: 20, offset: 0 });
+
+    // stdio outside a hosted request, hosted inside it, and never leaking out of the request scope
+    expect(surfaceOf(0)).toBe('stdio');
+    expect(surfaceOf(1)).toBe('hosted');
+    expect(surfaceOf(2)).toBe('stdio');
   });
 
   it('keeps the upstream budget process-wide across client-bound views', async () => {

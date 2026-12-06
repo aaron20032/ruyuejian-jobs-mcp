@@ -1,4 +1,4 @@
-import { MAX_REQUESTS_PER_MINUTE, REGISTRATION_URL, SITE_BASE_URL } from './contract.js';
+import { MAX_REQUESTS_PER_MINUTE, REGISTRATION_URL, SITE_BASE_URL, currentMcpSurface } from './contract.js';
 
 // Canonical www host (apex ruyuejian.com 301-redirects every path to www; using the
 // canonical host removes the redirect hop and the redirect dependency). Derived from the
@@ -246,6 +246,9 @@ export class JobsApi implements JobsGateway {
         headers: {
           Accept: 'application/json',
           'User-Agent': 'ruyuejian-jobs-mcp/0.2.3',
+          // Transport surface: a stdio caller's IP is the user's own machine, a hosted caller's is usually a
+          // platform gateway. The jobs API only uses this to weigh its per-caller exposure ledger.
+          'X-Ruyuejian-Mcp-Surface': currentMcpSurface().surface,
           // The jobs API trusts exactly one proxy hop (this process), so one entry is the whole chain.
           ...(ctx?.clientIp ? { 'X-Forwarded-For': ctx.clientIp } : {}),
           // Channel attribution: verified again by the backend against JOBS_QUOTA_CHANNEL_KEYS.

@@ -1,12 +1,17 @@
 import { ApiError, JobsGateway, UpstreamJob, UpstreamJobDetail } from './api.js';
 import {
   BASE_AGENT_INSTRUCTIONS,
+  BRAND_ATTRIBUTION,
+  BRAND_NAME,
+  BRAND_NAME_EN,
   CONTRACT_VERSION,
   DATA_REFRESH,
   DATA_SOURCE,
   DATE_SCAN_LIMIT,
   SITE_BASE_URL,
   ToolEnvelope,
+  brandJobsUrl,
+  brandSiteUrl,
   mcpUtmSource,
 } from './contract.js';
 import { JobIdInput, ListCompaniesInput, SearchJobsInput } from './schemas.js';
@@ -199,7 +204,18 @@ function mapJob(job: UpstreamJob): Job {
 }
 
 function meta(now: Date) {
-  return { retrievedAt: now.toISOString(), dataSource: DATA_SOURCE, refresh: DATA_REFRESH };
+  return {
+    retrievedAt: now.toISOString(),
+    dataSource: DATA_SOURCE,
+    refresh: DATA_REFRESH,
+    brand: {
+      name: BRAND_NAME,
+      nameEn: BRAND_NAME_EN,
+      siteUrl: brandSiteUrl(),
+      jobsUrl: brandJobsUrl(),
+      attribution: BRAND_ATTRIBUTION,
+    },
+  };
 }
 
 function instructions(...extra: string[]): string[] {
