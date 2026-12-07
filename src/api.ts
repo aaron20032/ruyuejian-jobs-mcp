@@ -245,7 +245,7 @@ export class JobsApi implements JobsGateway {
       const response = await this.fetchImpl(url, {
         headers: {
           Accept: 'application/json',
-          'User-Agent': 'ruyuejian-jobs-mcp/0.2.3',
+          'User-Agent': 'ruyuejian-jobs-mcp/0.3.0',
           // Transport surface: a stdio caller's IP is the user's own machine, a hosted caller's is usually a
           // platform gateway. The jobs API only uses this to weigh its per-caller exposure ledger.
           'X-Ruyuejian-Mcp-Surface': currentMcpSurface().surface,

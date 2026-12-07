@@ -39,7 +39,7 @@ async function invoke<T>(tool: string, operation: () => Promise<ToolEnvelope<T>>
 
 export function createJobsMcpServer(gateway: JobsGateway = new JobsApi()) {
   const server = new McpServer(
-    { name: 'ruyuejian-jobs-mcp', title: '如约见招聘 MCP（Ruyuejian Jobs）', version: '0.2.3' },
+    { name: 'ruyuejian-jobs-mcp', title: '如约见招聘 MCP（Ruyuejian Jobs）', version: '0.3.0' },
     { instructions: SERVER_INSTRUCTIONS },
   );
 
