@@ -1,9 +1,9 @@
 {
   "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
   "name": "com.ruyuejian/ruyuejian-jobs-mcp",
-  "title": "Ruyuejian Jobs",
-  "description": "Search China tech jobs from official career pages with source URLs and daily refresh.",
-  "version": "0.2.3",
+  "title": "如约见招聘 MCP（Ruyuejian Jobs）",
+  "description": "如约见（Ruyuejian）: official-career-page jobs with source URLs, refreshed daily.",
+  "version": "0.3.0",
   "websiteUrl": "https://www.ruyuejian.com/mcp",
   "icons": [
     {
@@ -33,7 +33,7 @@
       "registryType": "npm",
       "registryBaseUrl": "https://registry.npmjs.org",
       "identifier": "ruyuejian-jobs-mcp",
-      "version": "0.2.3",
+      "version": "0.3.0",
       "runtimeHint": "npx",
       "transport": {
         "type": "stdio"

@@ -1,0 +1,456 @@
+server:
+  name: ruyuejian-jobs
+tools:
+  - name: get_campus_timeline
+    description: 校招批次时间线 - 返回当前校招季各企业的网申批次时间线（开始/截止时间、来源链接、置信度）与总量统计，用于回答「某公司校招什么时候开/截止」。时间线为按日维护的公开信息，个别企业可能缺失或时间调整，回答时需说明以企业官方公告为准。
+    args: []
+    requestTemplate:
+      url: https://www.ruyuejian.com/api/jobs/campus-timeline
+      method: GET
+    responseTemplate:
+      prependBody: |+
+        # API Response Information
+
+        Below is the response from an API call. To help you understand the data, I've provided:
+
+        1. A detailed description of all fields in the response structure
+        2. The complete API response
+
+        ## Response Structure
+
+        > Content-Type: application/json
+
+        - **data**:  (Type: object)
+          - **data.asOf**: 数据日期（北京时区，YYYY-MM-DD） (Type: string)
+          - **data.recentCampusJobs**:  (Type: array)
+            - **data.recentCampusJobs[].company**:  (Type: string)
+            - **data.recentCampusJobs[].id**:  (Type: string)
+            - **data.recentCampusJobs[].location**:  (Type: string)
+            - **data.recentCampusJobs[].postedAt**:  (Type: string)
+            - **data.recentCampusJobs[].title**:  (Type: string)
+          - **data.timeline**:  (Type: array)
+            - **data.timeline[].campusActive**: 该企业在招校招职位数 (Type: integer)
+            - **data.timeline[].campusNew7d**: 该企业近 7 天新增校招职位数 (Type: integer)
+            - **data.timeline[].company**:  (Type: string)
+            - **data.timeline[].industry**:  (Type: string)
+            - **data.timeline[].phases**:  (Type: array)
+              - **data.timeline[].phases[].confidence**: 置信度，low 表示来自二手信息，转述时必须说明 (Type: string)
+              - **data.timeline[].phases[].endDate**: 网申截止日期；为 null 表示官方未公布或滚动开放 (Type: string)
+              - **data.timeline[].phases[].note**: 补充说明 (Type: string)
+              - **data.timeline[].phases[].phase**: 批次阶段名称 (Type: string)
+              - **data.timeline[].phases[].season**: 批次季节，如 2027秋招 (Type: string)
+              - **data.timeline[].phases[].sourceUrl**: 时间信息来源链接 (Type: string)
+              - **data.timeline[].phases[].startDate**: 网申开始日期；为 null 表示官方未公布 (Type: string)
+            - **data.timeline[].slug**:  (Type: string)
+          - **data.totals**:  (Type: object)
+            - **data.totals.campusCompaniesActive**:  (Type: integer)
+            - **data.totals.campusJobsActive**:  (Type: integer)
+            - **data.totals.campusJobsNew7d**:  (Type: integer)
+            - **data.totals.timelineCompanies**:  (Type: integer)
+          - **data.year**:  (Type: integer)
+        - **success**:  (Type: boolean)
+
+        ## Original Response
+
+    outputSchema:
+      description: 成功
+      properties:
+        data:
+          properties:
+            asOf:
+              description: 数据日期（北京时区，YYYY-MM-DD）
+              type: string
+            recentCampusJobs:
+              items:
+                properties:
+                  company:
+                    type: string
+                  id:
+                    type: string
+                  location:
+                    type: string
+                  postedAt:
+                    type: string
+                  title:
+                    type: string
+                type: object
+              type: array
+            timeline:
+              items:
+                properties:
+                  campusActive:
+                    description: 该企业在招校招职位数
+                    type: integer
+                  campusNew7d:
+                    description: 该企业近 7 天新增校招职位数
+                    type: integer
+                  company:
+                    type: string
+                  industry:
+                    type: string
+                  phases:
+                    items:
+                      properties:
+                        confidence:
+                          description: 置信度，low 表示来自二手信息，转述时必须说明
+                          type: string
+                        endDate:
+                          description: 网申截止日期；为 null 表示官方未公布或滚动开放
+                          type: string
+                        note:
+                          description: 补充说明
+                          type: string
+                        phase:
+                          description: 批次阶段名称
+                          type: string
+                        season:
+                          description: 批次季节，如 2027秋招
+                          type: string
+                        sourceUrl:
+                          description: 时间信息来源链接
+                          type: string
+                        startDate:
+                          description: 网申开始日期；为 null 表示官方未公布
+                          type: string
+                      type: object
+                    type: array
+                  slug:
+                    type: string
+                type: object
+              type: array
+            totals:
+              properties:
+                campusCompaniesActive:
+                  type: integer
+                campusJobsActive:
+                  type: integer
+                campusJobsNew7d:
+                  type: integer
+                timelineCompanies:
+                  type: integer
+              type: object
+            year:
+              type: integer
+          type: object
+        success:
+          type: boolean
+      type: object
+  - name: get_job_detail
+    description: 获取单个职位详情 - 按 search_jobs 返回的职位 id 获取详情：岗位职责与要求正文、官方招聘页链接、发布与采集时间。id 必须是返回结果里的原始 UUID，禁止推测或拼接。
+    args:
+      - name: id
+        description: 职位 UUID，取自 search_jobs 结果中的 id 字段。
+        type: string
+        required: true
+        position: path
+    requestTemplate:
+      url: https://www.ruyuejian.com/api/jobs/detail/{id}
+      method: GET
+    responseTemplate:
+      prependBody: |+
+        # API Response Information
+
+        Below is the response from an API call. To help you understand the data, I've provided:
+
+        1. A detailed description of all fields in the response structure
+        2. The complete API response
+
+        ## Response Structure
+
+        > Content-Type: application/json
+
+        - **data**: 职位详情。 (Type: object)
+          - **data.category**:  (Type: string)
+          - **data.company**:  (Type: string)
+          - **data.companySlug**:  (Type: string)
+          - **data.description**: 岗位职责与任职要求正文（官方页面原文） (Type: string)
+          - **data.educationRequired**:  (Type: string)
+          - **data.experienceRequired**:  (Type: string)
+          - **data.id**:  (Type: string)
+          - **data.landingPath**: 对应城市×分类站内落地页路径 (Type: string)
+          - **data.location**:  (Type: string)
+          - **data.postedAt**:  (Type: string)
+          - **data.recruitmentType**:  (Type: string)
+          - **data.skills**:  (Type: array)
+            - **data.skills[]**: Items of type string
+          - **data.sourceName**:  (Type: string)
+          - **data.sourcePostedAt**:  (Type: string)
+          - **data.sourceUrl**: 企业官方招聘页原文链接；为 null 时如实说明原文链接暂缺 (Type: string)
+          - **data.subcategory**:  (Type: string)
+          - **data.title**:  (Type: string)
+          - **data.updatedAt**:  (Type: string)
+        - **success**:  (Type: boolean)
+
+        ## Original Response
+
+    outputSchema:
+      description: 成功
+      properties:
+        data:
+          description: 职位详情。
+          properties:
+            category:
+              type: string
+            company:
+              type: string
+            companySlug:
+              type: string
+            description:
+              description: 岗位职责与任职要求正文（官方页面原文）
+              type: string
+            educationRequired:
+              type: string
+            experienceRequired:
+              type: string
+            id:
+              type: string
+            landingPath:
+              description: 对应城市×分类站内落地页路径
+              type: string
+            location:
+              type: string
+            postedAt:
+              type: string
+            recruitmentType:
+              type: string
+            skills:
+              items:
+                type: string
+              type: array
+            sourceName:
+              type: string
+            sourcePostedAt:
+              type: string
+            sourceUrl:
+              description: 企业官方招聘页原文链接；为 null 时如实说明原文链接暂缺
+              type: string
+            subcategory:
+              type: string
+            title:
+              type: string
+            updatedAt:
+              type: string
+          type: object
+        success:
+          type: boolean
+      type: object
+  - name: search_companies
+    description: 搜索在招企业 - 返回当前有在招职位的企业清单（含在招职位数与城市分布），可按职位关键词、城市、招聘类型收窄。用于回答「哪些公司在招某类岗位」。无筛选条件时返回全量企业，建议始终带上收窄条件。
+    args:
+      - name: job_title
+        description: 职位名称关键词，只保留有命中职位的企业。
+        type: string
+        position: query
+      - name: location
+        description: 城市名（如「深圳」），只保留在该城市有命中职位的企业。
+        type: string
+        position: query
+      - name: recruitment_type
+        description: 招聘类型。查校招/实习传 campus。
+        type: string
+        enum:
+          - social
+          - campus
+        position: query
+    requestTemplate:
+      url: https://www.ruyuejian.com/api/jobs/companies
+      method: GET
+    responseTemplate:
+      prependBody: |+
+        # API Response Information
+
+        Below is the response from an API call. To help you understand the data, I've provided:
+
+        1. A detailed description of all fields in the response structure
+        2. The complete API response
+
+        ## Response Structure
+
+        > Content-Type: application/json
+
+        - **data**:  (Type: object)
+          - **data.companies**:  (Type: array)
+            - **data.companies[].company**: 公司名称 (Type: string)
+            - **data.companies[].company_type**: 企业类型 (Type: string)
+            - **data.companies[].job_count**: 该企业在招职位数（按日刷新） (Type: integer)
+            - **data.companies[].locations**: 该企业在招城市/地点，门店类企业可能很长 (Type: array)
+              - **data.companies[].locations[]**: Items of type string
+            - **data.companies[].slug**: 公司站内标识，可拼成 https://www.ruyuejian.com/company/{slug} (Type: string)
+          - **data.total**:  (Type: integer)
+        - **success**:  (Type: boolean)
+
+        ## Original Response
+
+    outputSchema:
+      description: 成功
+      properties:
+        data:
+          properties:
+            companies:
+              items:
+                properties:
+                  company:
+                    description: 公司名称
+                    type: string
+                  company_type:
+                    description: 企业类型
+                    type: string
+                  job_count:
+                    description: 该企业在招职位数（按日刷新）
+                    type: integer
+                  locations:
+                    description: 该企业在招城市/地点，门店类企业可能很长
+                    items:
+                      type: string
+                    type: array
+                  slug:
+                    description: 公司站内标识，可拼成 https://www.ruyuejian.com/company/{slug}
+                    type: string
+                type: object
+              type: array
+            total:
+              type: integer
+          type: object
+        success:
+          type: boolean
+      type: object
+  - name: search_jobs
+    description: 搜索在招职位 - 按职位名称关键词、城市、公司名搜索在招职位，返回职位摘要与官方招聘页链接。关键词请传短词（如「前端」「AI 产品经理」），不要传整句。所有条件为「与」关系，条件越多结果越少。
+    args:
+      - name: company_name
+        description: 公司名或其 distinctive 子串（如「腾讯」）。子串匹配，因此「腾讯」也可能返回「腾讯音乐」。
+        type: string
+        position: query
+      - name: job_title
+        description: 职位名称关键词（短词，非整句）。同时匹配标题与描述，因此命中里可能包含仅在描述中提到该词的其他岗位。
+        type: string
+        position: query
+      - name: limit
+        description: 返回条数上限，默认 20，建议不超过 50。
+        type: integer
+        position: query
+      - name: location
+        description: 城市名，按用户书写方式传入即可（如「北京」），不要转换成拼音 slug。
+        type: string
+        position: query
+      - name: offset
+        description: 偏移量，从 0 开始，最大 2000（超出返回 400）。结果按官方发布时间倒序排列。
+        type: integer
+        position: query
+      - name: recruitment_type
+        description: 招聘类型。实习岗位在校招渠道下存储，查实习请传 campus。
+        type: string
+        enum:
+          - social
+          - campus
+        position: query
+    requestTemplate:
+      url: https://www.ruyuejian.com/api/jobs/list
+      method: GET
+    responseTemplate:
+      prependBody: |+
+        # API Response Information
+
+        Below is the response from an API call. To help you understand the data, I've provided:
+
+        1. A detailed description of all fields in the response structure
+        2. The complete API response
+
+        ## Response Structure
+
+        > Content-Type: application/json
+
+        - **data**:  (Type: object)
+          - **data.jobs**:  (Type: array)
+            - **data.jobs[].category**: 职位一级分类 (Type: string)
+            - **data.jobs[].company**: 公司名称 (Type: string)
+            - **data.jobs[].company_slug**: 公司站内标识，可拼成 https://www.ruyuejian.com/company/{company_slug} (Type: string)
+            - **data.jobs[].education_required**: 学历要求原文 (Type: string)
+            - **data.jobs[].experience_required**: 经验要求原文 (Type: string)
+            - **data.jobs[].id**: 职位 UUID，用于查询详情 (Type: string)
+            - **data.jobs[].location**: 工作地点 (Type: string)
+            - **data.jobs[].posted_at**: 本站首次收录时间（ISO 8601） (Type: string)
+            - **data.jobs[].recruitment_type**: 招聘类型：social 社招，campus 校招（含实习） (Type: string)
+            - **data.jobs[].skills**: 技能标签，多数官方招聘页不公开，通常为空数组 (Type: array)
+              - **data.jobs[].skills[]**: Items of type string
+            - **data.jobs[].source_name**: 来源标识（企业内部招聘系统代号） (Type: string)
+            - **data.jobs[].source_posted_at**: 官方页面标注的发布时间（ISO 8601） (Type: string)
+            - **data.jobs[].source_url**: 企业官方招聘页原文链接；为 null 时表示原文链接暂缺，应如实说明，不得编造 (Type: string)
+            - **data.jobs[].subcategory**: 职位二级分类 (Type: string)
+            - **data.jobs[].title**: 职位名称 (Type: string)
+          - **data.limit**:  (Type: integer)
+          - **data.offset**:  (Type: integer)
+          - **data.total**: 符合条件的在招职位总数（不是本页条数） (Type: integer)
+        - **success**:  (Type: boolean)
+
+        ## Original Response
+
+    outputSchema:
+      description: 成功
+      properties:
+        data:
+          properties:
+            jobs:
+              items:
+                description: 职位摘要（列表项）。薪资区间在多数官方招聘页不公开，故本接口不返回薪资；skills 大多为空，空不代表不要求技能。
+                properties:
+                  category:
+                    description: 职位一级分类
+                    type: string
+                  company:
+                    description: 公司名称
+                    type: string
+                  company_slug:
+                    description: 公司站内标识，可拼成 https://www.ruyuejian.com/company/{company_slug}
+                    type: string
+                  education_required:
+                    description: 学历要求原文
+                    type: string
+                  experience_required:
+                    description: 经验要求原文
+                    type: string
+                  id:
+                    description: 职位 UUID，用于查询详情
+                    type: string
+                  location:
+                    description: 工作地点
+                    type: string
+                  posted_at:
+                    description: 本站首次收录时间（ISO 8601）
+                    type: string
+                  recruitment_type:
+                    description: 招聘类型：social 社招，campus 校招（含实习）
+                    type: string
+                  skills:
+                    description: 技能标签，多数官方招聘页不公开，通常为空数组
+                    items:
+                      type: string
+                    type: array
+                  source_name:
+                    description: 来源标识（企业内部招聘系统代号）
+                    type: string
+                  source_posted_at:
+                    description: 官方页面标注的发布时间（ISO 8601）
+                    type: string
+                  source_url:
+                    description: 企业官方招聘页原文链接；为 null 时表示原文链接暂缺，应如实说明，不得编造
+                    type: string
+                  subcategory:
+                    description: 职位二级分类
+                    type: string
+                  title:
+                    description: 职位名称
+                    type: string
+                type: object
+              type: array
+            limit:
+              type: integer
+            offset:
+              type: integer
+            total:
+              description: 符合条件的在招职位总数（不是本页条数）
+              type: integer
+          type: object
+        success:
+          type: boolean
+      type: object

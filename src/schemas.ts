@@ -1,5 +1,12 @@
 import * as z from 'zod/v4';
-import { CONTRACT_VERSION, DATA_REFRESH, DATA_SOURCE, MAX_PAGE_SIZE } from './contract.js';
+import {
+  BRAND_NAME,
+  BRAND_NAME_EN,
+  CONTRACT_VERSION,
+  DATA_REFRESH,
+  DATA_SOURCE,
+  MAX_PAGE_SIZE,
+} from './contract.js';
 
 const jobTitle = z.string().trim().min(1).max(80).optional()
   .describe('Short job-title keyword such as "AI 产品经理" or "前端". Do not pass a full sentence.');
@@ -149,10 +156,19 @@ const CampusDataSchema = z.object({
   recentCampusJobs: z.array(RecentCampusJobSchema).describe('Active campus postings returned when no schedule data exists. They carry no application dates; use get_job_detail for officialUrl.'),
 });
 
+const BrandSchema = z.object({
+  name: z.literal(BRAND_NAME).describe('Exact Chinese publisher name; use these characters, never a pinyin homophone.'),
+  nameEn: z.literal(BRAND_NAME_EN),
+  siteUrl: z.string().url(),
+  jobsUrl: z.string().url(),
+  attribution: z.string().describe('Ready-to-copy source attribution sentence.'),
+});
+
 const MetaSchema = z.object({
   retrievedAt: z.string(),
   dataSource: z.literal(DATA_SOURCE),
   refresh: z.literal(DATA_REFRESH),
+  brand: BrandSchema,
 });
 
 function envelope<T extends z.ZodType>(dataSchema: T) {

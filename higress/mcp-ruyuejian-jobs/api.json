@@ -1,0 +1,683 @@
+{
+  "openapi": "3.0.1",
+  "info": {
+    "title": "如约见招聘数据接口 / Ruyuejian Jobs API",
+    "version": "1.0.0",
+    "description": "如约见（英文 Ruyuejian，https://www.ruyuejian.com）是 AI 求职与职场成长平台，本接口是它的只读招聘数据入口。\n\n岗位数据由企业官方招聘页直接采集，非第三方岗位聚合；数据按日刷新，不是实时数据。\n\n- 只读、无需 API Key、无需注册即可试用。\n- 匿名调用按来源 IP 计量每日配额，超限返回 429（`code=JOBS_QUOTA_EXCEEDED`），注册后可获得更高额度。\n- 空结果代表该条件下确实没有在招岗位，不代表接口失败。",
+    "contact": {
+      "name": "如约见 Ruyuejian",
+      "url": "https://www.ruyuejian.com/mcp"
+    },
+    "x-logo": "https://www.ruyuejian.com/favicon.png"
+  },
+  "servers": [
+    {
+      "url": "https://www.ruyuejian.com/api"
+    }
+  ],
+  "paths": {
+    "/jobs/list": {
+      "get": {
+        "operationId": "search_jobs",
+        "summary": "搜索在招职位",
+        "description": "按职位名称关键词、城市、公司名搜索在招职位，返回职位摘要与官方招聘页链接。关键词请传短词（如「前端」「AI 产品经理」），不要传整句。所有条件为「与」关系，条件越多结果越少。",
+        "parameters": [
+          {
+            "name": "job_title",
+            "in": "query",
+            "required": false,
+            "description": "职位名称关键词（短词，非整句）。同时匹配标题与描述，因此命中里可能包含仅在描述中提到该词的其他岗位。",
+            "example": "算法",
+            "schema": {
+              "type": "string",
+              "maxLength": 80
+            }
+          },
+          {
+            "name": "location",
+            "in": "query",
+            "required": false,
+            "description": "城市名，按用户书写方式传入即可（如「北京」），不要转换成拼音 slug。",
+            "example": "上海",
+            "schema": {
+              "type": "string",
+              "maxLength": 40
+            }
+          },
+          {
+            "name": "company_name",
+            "in": "query",
+            "required": false,
+            "description": "公司名或其 distinctive 子串（如「腾讯」）。子串匹配，因此「腾讯」也可能返回「腾讯音乐」。",
+            "example": "字节",
+            "schema": {
+              "type": "string",
+              "maxLength": 80
+            }
+          },
+          {
+            "name": "recruitment_type",
+            "in": "query",
+            "required": false,
+            "description": "招聘类型。实习岗位在校招渠道下存储，查实习请传 campus。",
+            "example": "campus",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "social",
+                "campus"
+              ]
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "description": "返回条数上限，默认 20，建议不超过 50。",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 50,
+              "default": 20
+            }
+          },
+          {
+            "name": "offset",
+            "in": "query",
+            "required": false,
+            "description": "偏移量，从 0 开始，最大 2000（超出返回 400）。结果按官方发布时间倒序排列。",
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "default": 0
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JobListResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "参数不合法（如 offset 超过 2000、category 不在字典内）",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "触发限流或当日额度用尽，body 内 code 为 JOBS_QUOTA_EXCEEDED / JOBS_ACCESS_DENIED",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/jobs/detail/{id}": {
+      "get": {
+        "operationId": "get_job_detail",
+        "summary": "获取单个职位详情",
+        "description": "按 search_jobs 返回的职位 id 获取详情：岗位职责与要求正文、官方招聘页链接、发布与采集时间。id 必须是返回结果里的原始 UUID，禁止推测或拼接。",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "职位 UUID，取自 search_jobs 结果中的 id 字段。",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JobDetailResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "岗位不存在或已下架",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "触发限流或当日额度用尽",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/jobs/companies": {
+      "get": {
+        "operationId": "search_companies",
+        "summary": "搜索在招企业",
+        "description": "返回当前有在招职位的企业清单（含在招职位数与城市分布），可按职位关键词、城市、招聘类型收窄。用于回答「哪些公司在招某类岗位」。无筛选条件时返回全量企业，建议始终带上收窄条件。",
+        "parameters": [
+          {
+            "name": "job_title",
+            "in": "query",
+            "required": false,
+            "description": "职位名称关键词，只保留有命中职位的企业。",
+            "example": "测试",
+            "schema": {
+              "type": "string",
+              "maxLength": 80
+            }
+          },
+          {
+            "name": "location",
+            "in": "query",
+            "required": false,
+            "description": "城市名（如「深圳」），只保留在该城市有命中职位的企业。",
+            "schema": {
+              "type": "string",
+              "maxLength": 40
+            }
+          },
+          {
+            "name": "recruitment_type",
+            "in": "query",
+            "required": false,
+            "description": "招聘类型。查校招/实习传 campus。",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "social",
+                "campus"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CompanyListResponse"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "触发限流或当日额度用尽",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/jobs/campus-timeline": {
+      "get": {
+        "operationId": "get_campus_timeline",
+        "summary": "校招批次时间线",
+        "description": "返回当前校招季各企业的网申批次时间线（开始/截止时间、来源链接、置信度）与总量统计，用于回答「某公司校招什么时候开/截止」。时间线为按日维护的公开信息，个别企业可能缺失或时间调整，回答时需说明以企业官方公告为准。",
+        "responses": {
+          "200": {
+            "description": "成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CampusTimelineResponse"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "触发限流或当日额度用尽",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "schemas": {
+      "JobSummary": {
+        "type": "object",
+        "description": "职位摘要（列表项）。薪资区间在多数官方招聘页不公开，故本接口不返回薪资；skills 大多为空，空不代表不要求技能。",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "职位 UUID，用于查询详情"
+          },
+          "title": {
+            "type": "string",
+            "description": "职位名称"
+          },
+          "company": {
+            "type": "string",
+            "description": "公司名称"
+          },
+          "company_slug": {
+            "type": "string",
+            "nullable": true,
+            "description": "公司站内标识，可拼成 https://www.ruyuejian.com/company/{company_slug}"
+          },
+          "location": {
+            "type": "string",
+            "description": "工作地点"
+          },
+          "category": {
+            "type": "string",
+            "nullable": true,
+            "description": "职位一级分类"
+          },
+          "subcategory": {
+            "type": "string",
+            "nullable": true,
+            "description": "职位二级分类"
+          },
+          "recruitment_type": {
+            "type": "string",
+            "nullable": true,
+            "description": "招聘类型：social 社招，campus 校招（含实习）"
+          },
+          "skills": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "技能标签，多数官方招聘页不公开，通常为空数组"
+          },
+          "experience_required": {
+            "type": "string",
+            "nullable": true,
+            "description": "经验要求原文"
+          },
+          "education_required": {
+            "type": "string",
+            "nullable": true,
+            "description": "学历要求原文"
+          },
+          "source_url": {
+            "type": "string",
+            "nullable": true,
+            "description": "企业官方招聘页原文链接；为 null 时表示原文链接暂缺，应如实说明，不得编造"
+          },
+          "source_name": {
+            "type": "string",
+            "nullable": true,
+            "description": "来源标识（企业内部招聘系统代号）"
+          },
+          "source_posted_at": {
+            "type": "string",
+            "nullable": true,
+            "description": "官方页面标注的发布时间（ISO 8601）"
+          },
+          "posted_at": {
+            "type": "string",
+            "description": "本站首次收录时间（ISO 8601）"
+          }
+        }
+      },
+      "JobDetail": {
+        "type": "object",
+        "description": "职位详情。",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "company": {
+            "type": "string"
+          },
+          "companySlug": {
+            "type": "string",
+            "nullable": true
+          },
+          "location": {
+            "type": "string"
+          },
+          "category": {
+            "type": "string",
+            "nullable": true
+          },
+          "subcategory": {
+            "type": "string",
+            "nullable": true
+          },
+          "description": {
+            "type": "string",
+            "description": "岗位职责与任职要求正文（官方页面原文）"
+          },
+          "skills": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "experienceRequired": {
+            "type": "string",
+            "nullable": true
+          },
+          "educationRequired": {
+            "type": "string",
+            "nullable": true
+          },
+          "recruitmentType": {
+            "type": "string",
+            "nullable": true
+          },
+          "sourceUrl": {
+            "type": "string",
+            "nullable": true,
+            "description": "企业官方招聘页原文链接；为 null 时如实说明原文链接暂缺"
+          },
+          "sourceName": {
+            "type": "string",
+            "nullable": true
+          },
+          "sourcePostedAt": {
+            "type": "string",
+            "nullable": true
+          },
+          "postedAt": {
+            "type": "string"
+          },
+          "updatedAt": {
+            "type": "string"
+          },
+          "landingPath": {
+            "type": "string",
+            "description": "对应城市×分类站内落地页路径"
+          }
+        }
+      },
+      "Company": {
+        "type": "object",
+        "properties": {
+          "company": {
+            "type": "string",
+            "description": "公司名称"
+          },
+          "company_type": {
+            "type": "string",
+            "nullable": true,
+            "description": "企业类型"
+          },
+          "job_count": {
+            "type": "integer",
+            "description": "该企业在招职位数（按日刷新）"
+          },
+          "locations": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "该企业在招城市/地点，门店类企业可能很长"
+          },
+          "slug": {
+            "type": "string",
+            "nullable": true,
+            "description": "公司站内标识，可拼成 https://www.ruyuejian.com/company/{slug}"
+          }
+        }
+      },
+      "CampusTimelinePhase": {
+        "type": "object",
+        "properties": {
+          "season": {
+            "type": "string",
+            "description": "批次季节，如 2027秋招"
+          },
+          "phase": {
+            "type": "string",
+            "description": "批次阶段名称"
+          },
+          "startDate": {
+            "type": "string",
+            "nullable": true,
+            "description": "网申开始日期；为 null 表示官方未公布"
+          },
+          "endDate": {
+            "type": "string",
+            "nullable": true,
+            "description": "网申截止日期；为 null 表示官方未公布或滚动开放"
+          },
+          "sourceUrl": {
+            "type": "string",
+            "nullable": true,
+            "description": "时间信息来源链接"
+          },
+          "confidence": {
+            "type": "string",
+            "enum": [
+              "high",
+              "medium",
+              "low"
+            ],
+            "description": "置信度，low 表示来自二手信息，转述时必须说明"
+          },
+          "note": {
+            "type": "string",
+            "nullable": true,
+            "description": "补充说明"
+          }
+        }
+      },
+      "CampusTimelineEntry": {
+        "type": "object",
+        "properties": {
+          "company": {
+            "type": "string"
+          },
+          "slug": {
+            "type": "string",
+            "nullable": true
+          },
+          "industry": {
+            "type": "string",
+            "nullable": true
+          },
+          "phases": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CampusTimelinePhase"
+            }
+          },
+          "campusActive": {
+            "type": "integer",
+            "description": "该企业在招校招职位数"
+          },
+          "campusNew7d": {
+            "type": "integer",
+            "description": "该企业近 7 天新增校招职位数"
+          }
+        }
+      },
+      "CampusTimeline": {
+        "type": "object",
+        "properties": {
+          "asOf": {
+            "type": "string",
+            "description": "数据日期（北京时区，YYYY-MM-DD）"
+          },
+          "year": {
+            "type": "integer"
+          },
+          "totals": {
+            "type": "object",
+            "properties": {
+              "timelineCompanies": {
+                "type": "integer"
+              },
+              "campusCompaniesActive": {
+                "type": "integer"
+              },
+              "campusJobsActive": {
+                "type": "integer"
+              },
+              "campusJobsNew7d": {
+                "type": "integer"
+              }
+            }
+          },
+          "timeline": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CampusTimelineEntry"
+            }
+          },
+          "recentCampusJobs": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "title": {
+                  "type": "string"
+                },
+                "company": {
+                  "type": "string"
+                },
+                "location": {
+                  "type": "string"
+                },
+                "postedAt": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        }
+      },
+      "JobListResponse": {
+        "type": "object",
+        "properties": {
+          "success": {
+            "type": "boolean"
+          },
+          "data": {
+            "type": "object",
+            "properties": {
+              "jobs": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/JobSummary"
+                }
+              },
+              "total": {
+                "type": "integer",
+                "description": "符合条件的在招职位总数（不是本页条数）"
+              },
+              "limit": {
+                "type": "integer"
+              },
+              "offset": {
+                "type": "integer"
+              }
+            }
+          }
+        }
+      },
+      "JobDetailResponse": {
+        "type": "object",
+        "properties": {
+          "success": {
+            "type": "boolean"
+          },
+          "data": {
+            "$ref": "#/components/schemas/JobDetail"
+          }
+        }
+      },
+      "CompanyListResponse": {
+        "type": "object",
+        "properties": {
+          "success": {
+            "type": "boolean"
+          },
+          "data": {
+            "type": "object",
+            "properties": {
+              "companies": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/Company"
+                }
+              },
+              "total": {
+                "type": "integer"
+              }
+            }
+          }
+        }
+      },
+      "CampusTimelineResponse": {
+        "type": "object",
+        "properties": {
+          "success": {
+            "type": "boolean"
+          },
+          "data": {
+            "$ref": "#/components/schemas/CampusTimeline"
+          }
+        }
+      },
+      "ErrorResponse": {
+        "type": "object",
+        "properties": {
+          "success": {
+            "type": "boolean",
+            "example": false
+          },
+          "error": {
+            "type": "string",
+            "description": "错误说明文案"
+          },
+          "code": {
+            "type": "string",
+            "description": "机器可读错误码，如 OFFSET_LIMIT / JOBS_QUOTA_EXCEEDED / JOBS_ACCESS_DENIED"
+          }
+        }
+      }
+    }
+  }
+}

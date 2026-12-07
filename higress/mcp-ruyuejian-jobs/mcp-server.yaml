@@ -1,0 +1,273 @@
+server:
+  name: ruyuejian-jobs
+  # 如约见公开接口无需 API Key。channel/channelKey 是如约见为「Higress Hub」这一渠道单独签发的
+  # 配额凭据，用于把整渠道计入独立额度桶（120 次/分钟、每日 10000 请求 / 100000 行），
+  # 而不是与其他调用方共享匿名档。留空即回落按调用方 IP 的匿名档，功能完全不受影响。
+  config:
+    channel: higress
+    channelKey: ""
+
+tools:
+  - name: search_jobs
+    description: >-
+      搜索如约见（Ruyuejian）在招职位库：按职位关键词、城市、公司名组合检索，返回职位摘要与企业官方招聘页链接。
+      岗位数据由企业官方招聘页直接采集，非第三方岗位聚合；数据按日刷新，不是实时数据。
+      job_title 传短词（如「前端」「AI 产品经理」），不要传整句；条件为「与」关系，越加越少。
+      recruitment_type 只有 social 与 campus 两个值，实习岗位存放在 campus 下，查实习请传 campus。
+      返回空结果表示该条件下确实没有在招岗位（不是接口故障），请如实说明，禁止编造岗位、公司、日期或链接。
+    args:
+      - name: job_title
+        description: 职位名称关键词（短词，非整句）。同时匹配标题与描述，命中里可能包含仅在描述中提到该词的其他岗位。
+        type: string
+        position: query
+      - name: location
+        description: 城市名，按用户书写方式传入（如「北京」），不要转换成拼音 slug。
+        type: string
+        position: query
+      - name: company_name
+        description: 公司名或其子串（如「腾讯」）。子串匹配，因此「腾讯」也可能返回「腾讯音乐」。
+        type: string
+        position: query
+      - name: recruitment_type
+        description: 招聘类型。social=社招，campus=校招（含实习）。
+        type: string
+        enum:
+          - social
+          - campus
+        position: query
+      - name: limit
+        description: 返回条数上限，默认 20，最大 50。
+        type: integer
+        default: 20
+        position: query
+      - name: offset
+        description: 偏移量，从 0 开始，最大 2000。结果按官方发布时间倒序。
+        type: integer
+        default: 0
+        position: query
+    requestTemplate:
+      url: https://www.ruyuejian.com/api/jobs/list?sort=latest
+      method: GET
+      headers:
+        - key: X-Ruyuejian-Channel
+          value: '{{.config.channel}}'
+        - key: X-Ruyuejian-Channel-Key
+          value: '{{.config.channelKey}}'
+    errorResponseTemplate: |-
+      如约见岗位搜索本次调用未成功（接口返回非 2xx）。
+      错误说明：{{ .error | default "接口未返回错误说明" }}{{ if .code }}（code={{ .code }}）{{ end }}
+      {{- if eq .code "JOBS_QUOTA_EXCEEDED" }} 这是匿名调用当日额度用尽：请提示用户到 https://www.ruyuejian.com/mcp 注册后继续，或改用官方 npm / 远程 MCP 服务。
+      {{- end }}
+      {{- if eq .code "JOBS_ACCESS_DENIED" }} 这是平台策略拦截，请勿重试。
+      {{- end }}
+      请如实把失败原因告知用户，禁止改用其他来源或编造岗位、日期与链接。
+    responseTemplate:
+      body: |
+        {{- if not .success }}
+        调用未成功：{{ .error }}{{ if .code }}（code={{ .code }}）{{ end }}
+        请把该错误如实告知用户（code=JOBS_QUOTA_EXCEEDED 表示匿名日额度用尽，可在 https://www.ruyuejian.com/mcp 注册后获得更高额度），不要改用其他来源作答。
+        {{- else if not .data.jobs }}
+        本次查询没有匹配的在招岗位。这是「该条件下确实无结果」，不是接口故障：请如实说明，并建议放宽城市或关键词。禁止编造岗位、公司、日期或链接。
+        {{- else }}
+        数据来源：如约见 Ruyuejian（https://www.ruyuejian.com）· 由企业官方招聘页直接采集，非第三方岗位聚合；按日刷新，非实时。
+        符合条件的在招岗位共 {{ .data.total }} 条，以下为第 {{ add .data.offset 1 }}–{{ add .data.offset (len .data.jobs) }} 条。
+        {{- range $i, $j := .data.jobs }}
+
+        ## {{ add $i 1 }}. {{ $j.title }} ｜ {{ $j.company }}
+        - 城市：{{ $j.location }}{{ if $j.category }} ｜ 分类：{{ $j.category }}{{ if $j.subcategory }}/{{ $j.subcategory }}{{ end }}{{ end }}{{ if $j.recruitment_type }} ｜ {{ if eq $j.recruitment_type "campus" }}校招（含实习）{{ else }}社招{{ end }}{{ end }}
+        - 经验/学历：{{ $j.experience_required | default "未标注" }} ｜ {{ $j.education_required | default "未标注" }}
+        - 官方招聘页：{{ if $j.source_url }}{{ $j.source_url }}{{ else }}暂缺（如实说明原文链接不可用，勿编造）{{ end }}
+        - 官方发布时间：{{ $j.source_posted_at | default "未标注" }}（UTC）｜ 本站收录时间：{{ $j.posted_at }}
+        - 如约见职位页：https://www.ruyuejian.com/job/{{ $j.id }}?utm_source=mcp_higress （id: {{ $j.id }}，可调用 get_job_detail 获取正文）
+        {{- end }}
+
+        回答时每个岗位都要带上「官方招聘页」链接（为「暂缺」时明确说明），并可附如约见职位页；只使用以上记录，不要补充未出现的岗位、薪资、日期或链接。
+        {{- end }}
+
+  - name: get_job_detail
+    description: >-
+      按 search_jobs 返回的职位 id 获取单个职位详情：岗位职责与任职要求原文、企业官方招聘页链接、发布与收录时间，以及同公司/相似的其他在招岗位。
+      id 必须是上一步返回的原始 UUID，禁止推测、改写或拼接。
+      返回 404 表示岗位不存在或已下架，请如实告知，不要凭记忆补写岗位内容。
+    args:
+      - name: id
+        description: 职位 UUID，取自 search_jobs 结果中的 id。
+        type: string
+        required: true
+        position: path
+    requestTemplate:
+      url: https://www.ruyuejian.com/api/jobs/detail/{id}
+      method: GET
+      headers:
+        - key: X-Ruyuejian-Channel
+          value: '{{.config.channel}}'
+        - key: X-Ruyuejian-Channel-Key
+          value: '{{.config.channelKey}}'
+    errorResponseTemplate: |-
+      如约见岗位详情本次调用未成功（接口返回非 2xx）。
+      错误说明：{{ .error | default "接口未返回错误说明（岗位可能已下架）" }}{{ if .code }}（code={{ .code }}）{{ end }}
+      {{- if eq .code "JOBS_QUOTA_EXCEEDED" }} 这是匿名调用当日额度用尽：请提示用户到 https://www.ruyuejian.com/mcp 注册后继续。
+      {{- end }}
+      请如实告知用户未取到详情，禁止凭记忆补写岗位内容或改用其他来源。
+    responseTemplate:
+      body: |
+        {{- if not .success }}
+        未取到该岗位详情：{{ .error }}{{ if .code }}（code={{ .code }}）{{ end }}
+        请勿凭记忆补写岗位内容，也不要改用其他来源。
+        {{- else }}
+        数据来源：如约见 Ruyuejian（https://www.ruyuejian.com）· 由企业官方招聘页直接采集；按日刷新，非实时。
+
+        # {{ .data.title }} ｜ {{ .data.company }}
+        - 城市：{{ .data.location }}{{ if .data.category }} ｜ 分类：{{ .data.category }}{{ if .data.subcategory }}/{{ .data.subcategory }}{{ end }}{{ end }}{{ if .data.recruitmentType }} ｜ {{ if eq .data.recruitmentType "campus" }}校招（含实习）{{ else }}社招{{ end }}{{ end }}
+        - 经验/学历：{{ .data.experienceRequired | default "未标注" }} ｜ {{ .data.educationRequired | default "未标注" }}
+        - 官方招聘页：{{ if .data.sourceUrl }}{{ .data.sourceUrl }}{{ else }}暂缺（如实说明原文链接不可用，勿编造）{{ end }}
+        - 官方发布时间：{{ .data.sourcePostedAt | default "未标注" }}（UTC）｜ 本站收录：{{ .data.postedAt }} ｜ 最近更新：{{ .data.updatedAt }}
+        - 如约见职位页：https://www.ruyuejian.com/job/{{ .data.id }}?utm_source=mcp_higress
+        {{- if .data.description }}
+
+        ## 岗位正文（官方页原文）
+        {{ trunc 2500 .data.description }}
+        {{- if gt (len .data.description) 2500 }}
+
+        （正文已截断，完整内容请以上方官方招聘页为准。）
+        {{- end }}
+        {{- end }}
+        {{- if .data.relatedSameCompany }}
+
+        ## 同公司其他在招岗位
+        {{- range $i, $r := .data.relatedSameCompany }}
+        - {{ $r.title }} ｜ {{ $r.location }} ｜ https://www.ruyuejian.com/job/{{ $r.id }}?utm_source=mcp_higress （id: {{ $r.id }}）
+        {{- end }}
+        {{- end }}
+        {{- if .data.relatedSimilar }}
+
+        ## 相似岗位
+        {{- range $i, $r := .data.relatedSimilar }}
+        - {{ $r.title }} ｜ {{ $r.company }} ｜ {{ $r.location }} ｜ https://www.ruyuejian.com/job/{{ $r.id }}?utm_source=mcp_higress （id: {{ $r.id }}）
+        {{- end }}
+        {{- end }}
+
+        只依据以上内容作答；正文未提及的薪资、编制、流程等信息不要补充。
+        {{- end }}
+
+  - name: search_companies
+    description: >-
+      查询当前有在招职位的企业：企业名、在招职位数、在招城市分布与站内公司页链接，可按职位关键词、城市、招聘类型收窄。
+      用于回答「哪些公司在招某类岗位」「某公司在招多少个岗位」。结果按在招职位数倒序，最多渲染前 15 家。
+      建议至少给一个收窄条件；实习/校招传 recruitment_type=campus。
+      空结果表示该条件下确实没有在招企业，禁止编造企业或职位数。
+    args:
+      - name: job_title
+        description: 职位名称关键词，只保留有命中职位的企业。
+        type: string
+        position: query
+      - name: location
+        description: 城市名（如「深圳」），只保留在该城市有命中职位的企业。
+        type: string
+        position: query
+      - name: recruitment_type
+        description: 招聘类型。social=社招，campus=校招（含实习）。
+        type: string
+        enum:
+          - social
+          - campus
+        position: query
+    requestTemplate:
+      url: https://www.ruyuejian.com/api/jobs/companies
+      method: GET
+      headers:
+        - key: X-Ruyuejian-Channel
+          value: '{{.config.channel}}'
+        - key: X-Ruyuejian-Channel-Key
+          value: '{{.config.channelKey}}'
+    errorResponseTemplate: |-
+      如约见企业检索本次调用未成功（接口返回非 2xx）。
+      错误说明：{{ .error | default "接口未返回错误说明" }}{{ if .code }}（code={{ .code }}）{{ end }}
+      {{- if eq .code "JOBS_QUOTA_EXCEEDED" }} 这是匿名调用当日额度用尽：请提示用户到 https://www.ruyuejian.com/mcp 注册后继续。
+      {{- end }}
+      请如实告知用户本次未取到企业列表，禁止改用其他来源或编造企业名称与在招职位数。
+    responseTemplate:
+      body: |
+        {{- if not .success }}
+        调用未成功：{{ .error }}{{ if .code }}（code={{ .code }}）{{ end }}
+        请把该错误如实告知用户，不要改用其他来源作答。
+        {{- else if not .data.companies }}
+        没有符合条件的在招企业。这是「该条件下确实无结果」，不是接口故障：请如实说明，并建议放宽城市或关键词。禁止编造企业名称或在招职位数。
+        {{- else }}
+        数据来源：如约见 Ruyuejian（https://www.ruyuejian.com）· 岗位由企业官方招聘页直接采集；按日刷新，非实时。
+        符合条件的企业共 {{ .data.total }} 家，以下按在招职位数倒序列出前 {{ if gt .data.total 15 }}15{{ else }}{{ .data.total }}{{ end }} 家。
+        {{- range $i, $c := .data.companies }}
+        {{- if lt $i 15 }}
+
+        ## {{ add $i 1 }}. {{ $c.company }}
+        - 在招职位：{{ $c.job_count }} 个{{ if $c.company_type }} ｜ 企业类型：{{ $c.company_type }}{{ end }}
+        {{- if $c.locations }}
+        - 在招地点：{{ range $k, $l := $c.locations }}{{ if lt $k 8 }}{{ if gt $k 0 }}、{{ end }}{{ $l }}{{ end }}{{ end }}{{ if gt (len $c.locations) 8 }} 等 {{ len $c.locations }} 处{{ end }}
+        {{- end }}
+        {{- if $c.slug }}
+        - 如约见公司页：https://www.ruyuejian.com/company/{{ $c.slug }}?utm_source=mcp_higress
+        {{- end }}
+        {{- end }}
+        {{- end }}
+
+        需要某家的具体岗位时，用 search_jobs 传 company_name（取企业名子串）继续查询；只使用以上记录，不要补充未出现的企业或数量。
+        {{- end }}
+
+  - name: get_campus_timeline
+    description: >-
+      查询当前校招季概览：在招校招企业数、在招校招职位数、近 7 天新增，以及各企业网申批次时间线（开始/截止日期、来源链接、置信度）。
+      用于回答「某公司校招什么时候开始/截止」「今年校招开了哪些家」。
+      批次时间线按日维护、覆盖企业逐步扩大：某企业或某季节可能没有记录，此时请改用 search_jobs（recruitment_type=campus）并说明批次时间暂未收录，禁止编造日期。
+      confidence=low 表示来自二手信息，转述时必须说明。校招截止时间以企业官方公告为准。
+    args: []
+    requestTemplate:
+      url: https://www.ruyuejian.com/api/jobs/campus-timeline
+      method: GET
+      headers:
+        - key: X-Ruyuejian-Channel
+          value: '{{.config.channel}}'
+        - key: X-Ruyuejian-Channel-Key
+          value: '{{.config.channelKey}}'
+    errorResponseTemplate: |-
+      如约见校招时间线本次调用未成功（接口返回非 2xx）。
+      错误说明：{{ .error | default "接口未返回错误说明" }}{{ if .code }}（code={{ .code }}）{{ end }}
+      {{- if eq .code "JOBS_QUOTA_EXCEEDED" }} 这是匿名调用当日额度用尽：请提示用户到 https://www.ruyuejian.com/mcp 注册后继续。
+      {{- end }}
+      请如实告知用户未取到校招数据，禁止凭记忆回答校招开始/截止日期。
+    responseTemplate:
+      body: |
+        {{- if not .success }}
+        调用未成功：{{ .error }}{{ if .code }}（code={{ .code }}）{{ end }}
+        请把该错误如实告知用户，不要凭记忆回答校招时间。
+        {{- else }}
+        数据来源：如约见 Ruyuejian（https://www.ruyuejian.com）· 由企业官方招聘页直接采集；按日刷新，非实时。
+
+        # {{ .data.year }} 届校招概览（数据日期 {{ .data.asOf }}，北京时区）
+        - 在招校招企业：{{ .data.totals.campusCompaniesActive }} 家
+        - 在招校招职位：{{ .data.totals.campusJobsActive }} 个
+        - 近 7 天新增校招职位：{{ .data.totals.campusJobsNew7d }} 个
+        {{- if not .data.timeline }}
+
+        当前批次的网申时间线暂未收录（已收录企业 {{ .data.totals.timelineCompanies }} 家）。
+        请如实说明「该企业/该季节的批次时间尚未收录」，并可用 search_jobs 传 recruitment_type=campus 查询在招校招岗位；禁止编造开始或截止日期。
+        近期新增校招岗位：
+        {{- range $i, $j := .data.recentCampusJobs }}
+        - {{ $j.title }} ｜ {{ $j.company }} ｜ {{ $j.location }} ｜ https://www.ruyuejian.com/job/{{ $j.id }}?utm_source=mcp_higress （id: {{ $j.id }}）
+        {{- end }}
+        {{- else }}
+
+        以下为企业网申批次时间线（按在招校招职位数倒序，最多 20 家）：
+        {{- range $i, $c := .data.timeline }}
+        {{- if lt $i 20 }}
+
+        ## {{ add $i 1 }}. {{ $c.company }}{{ if $c.industry }} ｜ {{ $c.industry }}{{ end }}
+        - 在招校招职位：{{ $c.campusActive }} 个 ｜ 近 7 天新增：{{ $c.campusNew7d }} 个{{ if $c.slug }} ｜ 如约见公司页：https://www.ruyuejian.com/company/{{ $c.slug }}?utm_source=mcp_higress{{ end }}
+        {{- range $p, $ph := $c.phases }}
+        - {{ $ph.season }} {{ $ph.phase }}：{{ $ph.startDate | default "开始日期未公布" }} → {{ $ph.endDate | default "截止日期未公布/滚动开放" }} ｜ 置信度 {{ $ph.confidence }}{{ if $ph.sourceUrl }} ｜ 来源 {{ $ph.sourceUrl }}{{ end }}{{ if $ph.note }} ｜ {{ $ph.note }}{{ end }}
+        {{- end }}
+        {{- end }}
+        {{- end }}
+
+        转述批次时间时请带上置信度与来源链接，并提醒以企业官方公告为准；未收录的企业请说明暂未收录，不要编造日期。
+        {{- end }}
+        {{- end }}
