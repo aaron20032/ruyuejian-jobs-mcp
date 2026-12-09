@@ -164,12 +164,14 @@ Environment variables:
 
 | Tool | Purpose | Important inputs |
 | --- | --- | --- |
-| `search_jobs` | Search active postings with provenance | `query`, `city`, `company`, `recruitmentType`, `limit`, `offset`, `postedWithinDays` |
+| `search_jobs` | Search active postings with provenance | `query`, `city`, `company`, `recruitmentType`, `limit`, `offset`, `postedWithinDays`, `sort` |
 | `get_job_detail` | Read one active posting by UUID | `id` |
 | `list_companies` | List companies and active-job counts | `query`, `city`, `recruitmentType`, `limit` |
-| `get_campus_timeline` | Read campus phases, dates, source links and confidence; returns active `recentCampusJobs` without dates when no schedule exists | none |
+| `get_campus_timeline` | Read campus phases, dates, source links and confidence; returns active `recentCampusJobs` (ordered by official publication time, falling back to first-seen time) without dates when no schedule exists | none |
 
 Use short title keywords such as `AI 产品经理`, not a full natural-language sentence. City values are normal names such as `北京`, not URL slugs.
+
+Result ordering: `search_jobs` defaults to `sort=default` — newest official publication time first, falling back to first-seen time when a source page publishes no date (the same ordering as the website). Pass `sort=latest` for newest-crawl-time order. `postedWithinDays` forces `latest` (its bounded scan walks the newest-created records); the applied value is echoed as `data.query.sortApplied`.
 
 Server-side filters are limited to the inputs listed above. Salary, education and headcount are returned fields only — the agent may display and compare them, but must not present them as filterable conditions.
 
@@ -184,7 +186,7 @@ Tool-specific boundaries:
 
 The durable contract is the versioned JSON returned by the tools; MCP is only its transport. Every response has:
 
-- `contractVersion`: currently `2.1.0`. `2.0.0` was a breaking change to `get_campus_timeline`: campus totals now separate `campusCompaniesActive` from `campusJobsActive` (the latter is `null` until the upstream API reports the true job-row count). The same release also adds date-coverage basis, `offsetIgnored`, `titleMatchedQuery`, company location caps and timeline fallback postings. `2.1.0` is additive: every `meta` carries a `brand` block (`name` = 如约见, `nameEn` = Ruyuejian, `siteUrl`, `jobsUrl`, `attribution`) so clients that drop the initialize-time instructions still see the exact publisher name and site links.
+- `contractVersion`: currently `2.2.0`. `2.0.0` was a breaking change to `get_campus_timeline`: campus totals now separate `campusCompaniesActive` from `campusJobsActive` (the latter is `null` until the upstream API reports the true job-row count). The same release also adds date-coverage basis, `offsetIgnored`, `titleMatchedQuery`, company location caps and timeline fallback postings. `2.1.0` is additive: every `meta` carries a `brand` block (`name` = 如约见, `nameEn` = Ruyuejian, `siteUrl`, `jobsUrl`, `attribution`) so clients that drop the initialize-time instructions still see the exact publisher name and site links. `2.2.0` is additive: `search_jobs` gains an optional `sort` input (`default` = publication-time first, matching the website; `latest` = crawl time) and echoes the applied value as `data.query.sortApplied`; `postedWithinDays` forces `latest`.
 - `status`: `ok`, `no_results`, or `error`.
 - `data`: tool-specific structured data, or `null` on failure.
 - `meta`: retrieval time, `company_official_career_pages`, and `daily` refresh semantics, plus the `brand` block described above.

@@ -23,7 +23,7 @@ describe('agentic job-data eval', () => {
     const result = await searchJobs({ ...baseInput, query: 'AI 产品经理', city: '北京', postedWithinDays: 3 }, gateway, now);
 
     expect(result.contractVersion).toBe(CONTRACT_VERSION);
-    expect(result.contractVersion).toBe('2.1.0');
+    expect(result.contractVersion).toBe('2.2.0');
     expect(result.status).toBe('ok');
     expect(result.data?.jobs).toHaveLength(1);
     expect(result.data?.jobs[0].source.officialUrl).toBe('https://careers.example.com/jobs/123');
@@ -34,13 +34,13 @@ describe('agentic job-data eval', () => {
     }));
   });
 
-  it('exposes contract 2.1.0 with a siteUrl on every job whose id is a canonical UUID', async () => {
+  it('exposes contract 2.2.0 with a siteUrl on every job whose id is a canonical UUID', async () => {
     const ids = [JOB_ID, '22222222-2222-4222-8222-222222222222'];
     const gateway = makeGateway({ listJobs: vi.fn(async () => ({ jobs: ids.map((id) => makeJob({ id })), total: ids.length })) });
 
     const result = await searchJobs(baseInput, gateway, now);
 
-    expect(result.contractVersion).toBe('2.1.0');
+    expect(result.contractVersion).toBe('2.2.0');
     expect(result.status).toBe('ok');
     expect(result.data?.jobs.map((job) => job.siteUrl)).toEqual(ids.map(jobSite));
     expect(result.data?.jobs[0]).toMatchObject({ id: JOB_ID, siteUrl: jobSite(JOB_ID) });
@@ -77,7 +77,7 @@ describe('agentic job-data eval', () => {
 
     const result = await getJobDetail({ id: JOB_ID }, gateway, now);
 
-    expect(result.contractVersion).toBe('2.1.0');
+    expect(result.contractVersion).toBe('2.2.0');
     expect(result.status).toBe('ok');
     expect(result.data?.job).toMatchObject({
       id: JOB_ID,
@@ -173,7 +173,7 @@ describe('agentic job-data eval', () => {
 
     const result = await listCompanies({ limit: 50 }, gateway, now);
 
-    expect(result.contractVersion).toBe('2.1.0');
+    expect(result.contractVersion).toBe('2.2.0');
     expect(result.status).toBe('ok');
     const companies = result.data?.companies ?? [];
     expect(companies).toHaveLength(10);
@@ -211,7 +211,7 @@ describe('agentic job-data eval', () => {
       await executeTool(() => { throw new ApiError('UPSTREAM_UNAVAILABLE', 'Jobs API returned HTTP 503.', true); }, now),
     ];
     for (const envelope of envelopes) {
-      expect(envelope.contractVersion).toBe('2.1.0');
+      expect(envelope.contractVersion).toBe('2.2.0');
       expect(envelope.agentInstructions.slice(0, base.length)).toEqual(base);
       expect(envelope.agentInstructions.join(' ')).toContain('show the Ruyuejian siteUrl');
       // Brand lives in data, not only in prose: every envelope (success, empty, error) carries it.

@@ -101,6 +101,8 @@ export interface ListJobsParams {
   recruitmentType?: 'social' | 'campus' | 'intern';
   limit: number;
   offset: number;
+  /** Result ordering. 'default' = publication-time first (site ordering); 'latest' = crawl time. */
+  sort?: 'default' | 'latest';
 }
 
 export interface ListCompaniesParams {
@@ -198,7 +200,7 @@ export class JobsApi implements JobsGateway {
     if (params.location) query.set('location', params.location);
     if (params.companyName) query.set('company_name', params.companyName);
     if (params.recruitmentType) query.set('recruitment_type', params.recruitmentType);
-    query.set('sort', 'latest');
+    query.set('sort', params.sort ?? 'default');
     const data = await this.request<{ jobs: UpstreamJob[]; total: number }>('jobs/list', query, false, ctx);
     return { jobs: Array.isArray(data.jobs) ? data.jobs : [], total: Number(data.total) || 0 };
   }
@@ -245,7 +247,7 @@ export class JobsApi implements JobsGateway {
       const response = await this.fetchImpl(url, {
         headers: {
           Accept: 'application/json',
-          'User-Agent': 'ruyuejian-jobs-mcp/0.3.0',
+          'User-Agent': 'ruyuejian-jobs-mcp/0.4.0',
           // Transport surface: a stdio caller's IP is the user's own machine, a hosted caller's is usually a
           // platform gateway. The jobs API only uses this to weigh its per-caller exposure ledger.
           'X-Ruyuejian-Mcp-Surface': currentMcpSurface().surface,

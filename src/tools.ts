@@ -229,6 +229,10 @@ export async function searchJobs(
 ): Promise<ToolEnvelope<SearchData>> {
   const current = now();
   const appliedRecruitmentType = applyRecruitmentType(input.recruitmentType);
+  // postedWithinDays 的有界扫描（最多 100 条 newest-created）依赖上游"最新爬取"排序，
+  // 因此该模式强制 latest；其余情况默认 default（发布时间优先，与站内一致）。
+  const appliedSort = input.postedWithinDays ? 'latest' : (input.sort ?? 'default');
+  const sortForcedByDateFilter = input.postedWithinDays !== undefined && input.sort !== 'latest';
   const offsetIgnored = input.postedWithinDays !== undefined && input.offset !== 0;
   const result = await gateway.listJobs({
     jobTitle: input.query,
@@ -237,6 +241,7 @@ export async function searchJobs(
     recruitmentType: appliedRecruitmentType,
     limit: input.postedWithinDays ? DATE_SCAN_LIMIT : input.limit,
     offset: offsetIgnored ? 0 : input.offset,
+    sort: appliedSort,
   });
   const queryLower = input.query?.toLowerCase();
   const mapped = result.jobs.map((job) => {
@@ -292,6 +297,7 @@ export async function searchJobs(
       ...(input.company ? { company: input.company } : {}),
       ...(input.recruitmentType ? { recruitmentTypeRequested: input.recruitmentType } : {}),
       ...(appliedRecruitmentType ? { recruitmentTypeApplied: appliedRecruitmentType } : {}),
+      sortApplied: appliedSort,
     },
     jobs,
     upstreamTotal: result.total,
@@ -322,6 +328,7 @@ export async function searchJobs(
   const extra = [
     'upstreamTotal counts every upstream match before postedWithinDays; never present it as the number of jobs inside the date window.',
     ...(offsetIgnored ? ['offset was ignored because date-filtered results do not support pagination.'] : []),
+    ...(sortForcedByDateFilter ? ['sort was forced to "latest" (crawl time) because postedWithinDays scans the newest-created upstream records; ordering by official publication time is unavailable in this mode.'] : []),
     ...(partial ? ['Date-filtered coverage is partial; never describe these results as exhaustive.'] : []),
     ...(titleMismatch ? ['Some returned jobs matched outside the title; do not present upstreamTotal as the exact count of the requested role.'] : []),
     ...(jobs.length === 0 ? [emptyMessage, 'Do not fabricate alternatives. Suggest broadening the title keyword, removing filters, or checking list_companies.'] : []),

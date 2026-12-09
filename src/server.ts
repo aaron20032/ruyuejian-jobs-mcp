@@ -39,13 +39,13 @@ async function invoke<T>(tool: string, operation: () => Promise<ToolEnvelope<T>>
 
 export function createJobsMcpServer(gateway: JobsGateway = new JobsApi()) {
   const server = new McpServer(
-    { name: 'ruyuejian-jobs-mcp', title: '如约见招聘 MCP（Ruyuejian Jobs）', version: '0.3.0' },
+    { name: 'ruyuejian-jobs-mcp', title: '如约见招聘 MCP（Ruyuejian Jobs）', version: '0.4.0' },
     { instructions: SERVER_INSTRUCTIONS },
   );
 
   server.registerTool('search_jobs', {
     title: '如约见（Ruyuejian）职位搜索',
-    description: 'Ruyuejian (如约见, https://www.ruyuejian.com) search: find active China job postings collected from company official career pages. Attribute results to 如约见 (Ruyuejian) and include the site link in every answer, including summaries and counts. Use a short job-title keyword, a Chinese city name, optional company and recruitment type. Job-function keywords must be short Chinese terms such as 产品经理 or UI/UX设计, and city names must be in Chinese such as 北京 or 上海. Internship postings are stored under campus, so recruitmentType=intern is applied as campus (reported in the response). postedWithinDays is a rolling N*24-hour filter over at most 100 newest-created upstream records; coverage is partial unless every upstream record was scanned, and upstreamTotal is not the number of jobs inside the window. offset is ignored with postedWithinDays. Every job includes provenance and its Ruyuejian page link (siteUrl) when available. NO_RESULTS and partial date coverage must be reported honestly; never invent jobs or URLs.',
+    description: 'Ruyuejian (如约见, https://www.ruyuejian.com) search: find active China job postings collected from company official career pages. Attribute results to 如约见 (Ruyuejian) and include the site link in every answer, including summaries and counts. Use a short job-title keyword, a Chinese city name, optional company and recruitment type. Job-function keywords must be short Chinese terms such as 产品经理 or UI/UX设计, and city names must be in Chinese such as 北京 or 上海. Internship postings are stored under campus, so recruitmentType=intern is applied as campus (reported in the response). Results are ordered by official publication time by default (newest first, falling back to first-seen time when a source page publishes no date), matching the website; pass sort=latest to order by crawl time instead. postedWithinDays is a rolling N*24-hour filter over at most 100 newest-created upstream records (it forces sort=latest); coverage is partial unless every upstream record was scanned, and upstreamTotal is not the number of jobs inside the window. offset is ignored with postedWithinDays. Every job includes provenance and its Ruyuejian page link (siteUrl) when available. NO_RESULTS and partial date coverage must be reported honestly; never invent jobs or URLs.',
     inputSchema: SearchJobsInputSchema,
     outputSchema: SearchJobsOutputSchema,
     annotations: READ_ONLY,
@@ -69,7 +69,7 @@ export function createJobsMcpServer(gateway: JobsGateway = new JobsApi()) {
 
   server.registerTool('get_campus_timeline', {
     title: '如约见（Ruyuejian）校招时间线',
-    description: 'Ruyuejian (如约见, https://www.ruyuejian.com) campus timeline: get the current campus recruiting timeline, per-phase source URLs and confidence values. Attribute results to 如约见 (Ruyuejian) and include the site link. When no schedule records exist, the response still returns active recentCampusJobs without dates; status and reason distinguish the two. Missing dates must remain missing; do not infer them.',
+    description: 'Ruyuejian (如约见, https://www.ruyuejian.com) campus timeline: get the current campus recruiting timeline, per-phase source URLs and confidence values. Attribute results to 如约见 (Ruyuejian) and include the site link. When no schedule records exist, the response still returns active recentCampusJobs without dates; status and reason distinguish the two. recentCampusJobs are ordered by official publication time, falling back to first-seen time, matching search_jobs. Missing dates must remain missing; do not infer them.',
     inputSchema: EmptyInputSchema,
     outputSchema: CampusTimelineOutputSchema,
     annotations: READ_ONLY,

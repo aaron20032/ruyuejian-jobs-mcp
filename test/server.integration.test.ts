@@ -46,7 +46,7 @@ describe('MCP protocol integration', () => {
     expect(search.inputSchema.properties).toHaveProperty('city');
     expect(search.outputSchema).toBeDefined();
 
-    // The advertised contract keeps siteUrl optional even though 2.1.0 added the brand block.
+    // The advertised contract keeps siteUrl optional even though 2.2.0 added the brand block.
     // zod encodes `.nullable()` as anyOf [object, null]; take the object branch.
     const objectBranch = (node: Record<string, any>) => (Array.isArray(node.anyOf) ? node.anyOf.find((branch: any) => branch.type === 'object') : node);
     const dataOf = (tool: typeof search) => objectBranch(tool.outputSchema!.properties.data).properties;
@@ -61,17 +61,17 @@ describe('MCP protocol integration', () => {
     const result = await client.callTool({ name: 'search_jobs', arguments: { query: 'AI 产品经理', city: '北京', limit: 20, offset: 0 } });
     expect(result.isError).not.toBe(true);
     expect(result.structuredContent).toMatchObject({
-      contractVersion: '2.1.0', status: 'ok',
+      contractVersion: '2.2.0', status: 'ok',
       meta: { brand: { name: '如约见', nameEn: 'Ruyuejian' } },
       data: { jobs: [{
         id: '11111111-1111-4111-8111-111111111111',
         source: { officialUrl: 'https://careers.example.com/jobs/123' },
         siteUrl: 'https://www.ruyuejian.com/job/11111111-1111-4111-8111-111111111111?utm_source=mcp_stdio',
-      }] },
+      }], query: { sortApplied: 'default' } },
     });
     // The text content (what non-structured clients read) carries the same link.
     expect(JSON.parse((result.content as Array<{ text: string }>)[0].text)).toMatchObject({
-      contractVersion: '2.1.0',
+      contractVersion: '2.2.0',
       data: { jobs: [{ siteUrl: 'https://www.ruyuejian.com/job/11111111-1111-4111-8111-111111111111?utm_source=mcp_stdio' }] },
     });
   });
@@ -81,10 +81,17 @@ describe('MCP protocol integration', () => {
     expect(result.isError).toBe(true);
   });
 
-  it('accepts offset with postedWithinDays and reports it as ignored', async () => {
+  it('accepts offset with postedWithinDays and reports it as ignored (sort forced to latest)', async () => {
     const result = await client.callTool({ name: 'search_jobs', arguments: { postedWithinDays: 90, offset: 40 } });
 
     expect(result.isError).not.toBe(true);
-    expect(result.structuredContent).toMatchObject({ status: 'ok', data: { offsetIgnored: true } });
+    expect(result.structuredContent).toMatchObject({ status: 'ok', data: { offsetIgnored: true, query: { sortApplied: 'latest' } } });
+  });
+
+  it('honours an explicit sort on non-date-filtered searches', async () => {
+    const result = await client.callTool({ name: 'search_jobs', arguments: { query: '前端', sort: 'latest' } });
+
+    expect(result.isError).not.toBe(true);
+    expect(result.structuredContent).toMatchObject({ status: 'ok', data: { query: { sortApplied: 'latest' } } });
   });
 });

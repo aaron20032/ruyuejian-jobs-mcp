@@ -3,7 +3,7 @@
   "name": "com.ruyuejian/ruyuejian-jobs-mcp",
   "title": "如约见招聘 MCP（Ruyuejian Jobs）",
   "description": "如约见（Ruyuejian）: official-career-page jobs with source URLs, refreshed daily.",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "websiteUrl": "https://www.ruyuejian.com/mcp",
   "icons": [
     {
@@ -33,7 +33,7 @@
       "registryType": "npm",
       "registryBaseUrl": "https://registry.npmjs.org",
       "identifier": "ruyuejian-jobs-mcp",
-      "version": "0.3.0",
+      "version": "0.4.0",
       "runtimeHint": "npx",
       "transport": {
         "type": "stdio"

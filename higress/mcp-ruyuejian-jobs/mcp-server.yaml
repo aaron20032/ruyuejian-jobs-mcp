@@ -46,7 +46,7 @@ tools:
         default: 0
         position: query
     requestTemplate:
-      url: https://www.ruyuejian.com/api/jobs/list?sort=latest
+      url: https://www.ruyuejian.com/api/jobs/list
       method: GET
       headers:
         - key: X-Ruyuejian-Channel
