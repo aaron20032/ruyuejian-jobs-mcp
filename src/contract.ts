@@ -12,7 +12,10 @@ import { AsyncLocalStorage } from 'node:async_hooks';
 // 'latest' keeps crawl-time ordering. postedWithinDays forces 'latest' because its bounded
 // scan walks the 100 newest-created upstream records. The applied value is echoed as
 // data.query.sortApplied.
-export const CONTRACT_VERSION = '2.2.0';
+// v2.3.0 (additive): get_campus_timeline phases may carry `batch` (提前批/正式批/补招) once the
+// upstream ships it, and the agent instructions state that `confidence: 'low'` dates are aggregated
+// from job-level deadlines — not an official application window — so they must be labelled as estimates.
+export const CONTRACT_VERSION = '2.3.0';
 export const DATA_SOURCE = 'company_official_career_pages' as const;
 export const DATA_REFRESH = 'daily' as const;
 export const MAX_PAGE_SIZE = 50;

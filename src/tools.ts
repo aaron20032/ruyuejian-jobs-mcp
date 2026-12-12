@@ -484,6 +484,7 @@ export async function getCampusTimeline(
       ...company,
       phases: company.phases.map((phase) => ({
         season: phase.season,
+        ...(phase.batch ? { batch: phase.batch } : {}),
         phase: phase.phase,
         startDate: phase.startDate,
         endDate: phase.endDate,
@@ -498,6 +499,8 @@ export async function getCampusTimeline(
   const status = timelineAvailable || recentCampusJobs.length ? 'ok' as const : 'no_results' as const;
   const extra = [
     'Respect each phase confidence value and do not infer missing application dates.',
+    "Phases with confidence 'low' are aggregated from job-level deadlines, not an official application window; present them as estimates and never as the company's announced schedule.",
+    "Phases with confidence 'medium' are copied by a language model from the posting text, not read from an official announcement field; present them as text-derived and tell the user to confirm on the official page.",
     ...(timelineAvailable ? [] : [
       'No campus schedule records exist. The recentCampusJobs list contains active postings only, without application dates; call get_job_detail to obtain an officialUrl.',
     ]),

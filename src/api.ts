@@ -75,6 +75,8 @@ export interface UpstreamCampusTimeline {
     industry: string | null;
     phases: Array<{
       season: string;
+      /** 批次（提前批/正式批/补招）；上游未发版时缺省。 */
+      batch?: string;
       phase: string;
       startDate: string | null;
       endDate: string | null;
@@ -247,7 +249,7 @@ export class JobsApi implements JobsGateway {
       const response = await this.fetchImpl(url, {
         headers: {
           Accept: 'application/json',
-          'User-Agent': 'ruyuejian-jobs-mcp/0.4.0',
+          'User-Agent': 'ruyuejian-jobs-mcp/0.5.0',
           // Transport surface: a stdio caller's IP is the user's own machine, a hosted caller's is usually a
           // platform gateway. The jobs API only uses this to weigh its per-caller exposure ledger.
           'X-Ruyuejian-Mcp-Surface': currentMcpSurface().surface,

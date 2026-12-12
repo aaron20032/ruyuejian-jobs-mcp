@@ -146,11 +146,12 @@ const CampusDataSchema = z.object({
     industry: z.string().nullable(),
     phases: z.array(z.object({
       season: z.string(),
+      batch: z.string().optional().describe('Recruitment batch (提前批/正式批/补招); absent until the upstream ships it.'),
       phase: z.string(),
       startDate: z.string().nullable(),
       endDate: z.string().nullable(),
       officialUrl: z.string().url().nullable(),
-      confidence: z.enum(['high', 'medium', 'low']),
+      confidence: z.enum(['high', 'medium', 'low']).describe("high = official field or announcement page; medium = extracted from posting text; low = aggregated from job-level deadlines and NOT an official application window."),
       note: z.string().nullable(),
     })),
     campusActive: z.number(),

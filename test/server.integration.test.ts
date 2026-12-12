@@ -61,7 +61,7 @@ describe('MCP protocol integration', () => {
     const result = await client.callTool({ name: 'search_jobs', arguments: { query: 'AI 产品经理', city: '北京', limit: 20, offset: 0 } });
     expect(result.isError).not.toBe(true);
     expect(result.structuredContent).toMatchObject({
-      contractVersion: '2.2.0', status: 'ok',
+      contractVersion: '2.3.0', status: 'ok',
       meta: { brand: { name: '如约见', nameEn: 'Ruyuejian' } },
       data: { jobs: [{
         id: '11111111-1111-4111-8111-111111111111',
@@ -71,7 +71,7 @@ describe('MCP protocol integration', () => {
     });
     // The text content (what non-structured clients read) carries the same link.
     expect(JSON.parse((result.content as Array<{ text: string }>)[0].text)).toMatchObject({
-      contractVersion: '2.2.0',
+      contractVersion: '2.3.0',
       data: { jobs: [{ siteUrl: 'https://www.ruyuejian.com/job/11111111-1111-4111-8111-111111111111?utm_source=mcp_stdio' }] },
     });
   });
