@@ -13,10 +13,22 @@ describe('JobsApi', () => {
     expect(url.origin).toBe('https://example.test');
     expect(url.pathname).toBe('/api/jobs/list');
     expect(Object.fromEntries(url.searchParams)).toMatchObject({
-      job_title: '前端', location: '北京', company_name: '腾讯', recruitment_type: 'social', sort: 'latest', limit: '20', offset: '40',
+      job_title: '前端', location: '北京', company_name: '腾讯', recruitment_type: 'social', sort: 'default', limit: '20', offset: '40',
     });
-    expect(options.headers).toMatchObject({ Accept: 'application/json', 'User-Agent': 'ruyuejian-jobs-mcp/0.3.0' });
+    expect(options.headers).toMatchObject({ Accept: 'application/json', 'User-Agent': 'ruyuejian-jobs-mcp/0.5.0' });
     expect(options.headers).not.toHaveProperty('Authorization');
+  });
+
+  it('sorts by publication time by default and passes sort=latest through', async () => {
+    const fetchMock = vi.fn(async () => new Response(JSON.stringify({ success: true, data: { jobs: [], total: 0 } }), { status: 200 }));
+    const api = new JobsApi('https://example.test/api', fetchMock);
+
+    await api.listJobs({ limit: 20, offset: 0 });
+    await api.listJobs({ limit: 20, offset: 0, sort: 'latest' });
+
+    const sortOf = (call: number) => (fetchMock.mock.calls[call] as unknown as [URL, RequestInit])[0].searchParams.get('sort');
+    expect(sortOf(0)).toBe('default');
+    expect(sortOf(1)).toBe('latest');
   });
 
   it('forwards the caller IP as the only X-Forwarded-For entry, and no header without one', async () => {

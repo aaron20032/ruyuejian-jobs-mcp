@@ -14,12 +14,15 @@ const city = z.string().trim().min(1).max(40).optional()
   .describe('City or location name as written by users, for example "北京". Do not convert it to a slug.');
 const recruitmentType = z.enum(['social', 'campus', 'intern']).optional()
   .describe('Recruitment type. Internship postings are stored under campus, so "intern" is applied as "campus"; the response reports the applied value.');
+const sortOrder = z.enum(['default', 'latest']).optional()
+  .describe('Result ordering. "default" (used when omitted) = newest official publication time first, falling back to first-seen time when a source page publishes no date — the same ordering as the Ruyuejian website. "latest" = newest crawl time first. postedWithinDays forces "latest" because its scan walks the newest-created records; the applied value is echoed as data.query.sortApplied.');
 
 export const SearchJobsInputSchema = z.object({
   query: jobTitle,
   city,
   company: z.string().trim().min(1).max(80).optional().describe('Company name or distinctive substring, for example "腾讯". Matching is a substring match, so "腾讯" can also return "腾讯音乐".'),
   recruitmentType,
+  sort: sortOrder,
   limit: z.number().int().min(1).max(MAX_PAGE_SIZE).default(20).describe('Maximum jobs to return.'),
   offset: z.number().int().min(0).max(10_000).default(0)
     .describe('Zero-based upstream page offset. Ignored (and reported as offsetIgnored) when postedWithinDays is set.'),
@@ -143,11 +146,12 @@ const CampusDataSchema = z.object({
     industry: z.string().nullable(),
     phases: z.array(z.object({
       season: z.string(),
+      batch: z.string().optional().describe('Recruitment batch (提前批/正式批/补招); absent until the upstream ships it.'),
       phase: z.string(),
       startDate: z.string().nullable(),
       endDate: z.string().nullable(),
       officialUrl: z.string().url().nullable(),
-      confidence: z.enum(['high', 'medium', 'low']),
+      confidence: z.enum(['high', 'medium', 'low']).describe("high = official field or announcement page; medium = extracted from posting text; low = aggregated from job-level deadlines and NOT an official application window."),
       note: z.string().nullable(),
     })),
     campusActive: z.number(),
