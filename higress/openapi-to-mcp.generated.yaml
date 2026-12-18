@@ -135,6 +135,245 @@ tools:
         success:
           type: boolean
       type: object
+  - name: get_exam_notice
+    description: |-
+      获取单条招考公告详情 - 按 search_exam_notices 返回的公告 id 获取详情：公告正文（受来源转载策略限制）、时间线、官方附件、同一公告的其他官方来源与咨询电话。id 必须是返回结果里的原始 UUID，禁止推测或拼接。
+
+      下架或过期公告只保留标题与来源壳页，正文 / 时间 / 职位 / 报名入口会被剥离。日期必须原样引用；timePrecision 标记为 date 的时间只有日期有效。
+    args:
+      - name: id
+        description: 公告 UUID，取自 search_exam_notices 结果中的 id 字段。
+        type: string
+        required: true
+        position: path
+    requestTemplate:
+      url: https://www.ruyuejian.com/api/exams/notices/{id}
+      method: GET
+    responseTemplate:
+      prependBody: |+
+        # API Response Information
+
+        Below is the response from an API call. To help you understand the data, I've provided:
+
+        1. A detailed description of all fields in the response structure
+        2. The complete API response
+
+        ## Response Structure
+
+        > Content-Type: application/json
+
+        - **data**: 招考公告详情。bodyPolicy=full 时给全文（已脱敏），excerpt 时只给前 600 字节选，link_only 时不给正文。 (Type: object)
+          - **data.applicantCount**:  (Type: integer)
+          - **data.applicantCountLabel**:  (Type: string)
+          - **data.applyEndAt**: 报名截止时间；为 null 时报名时间见原文。下架公告该字段为 null。 (Type: string)
+          - **data.applyStartAt**:  (Type: string)
+          - **data.applyUrl**:  (Type: string)
+          - **data.attachments**: 官方站点上的附件（职位表、公告 PDF 等）；如约见不托管，须链接到官方 URL (Type: array)
+            - **data.attachments[].kind**:  (Type: string)
+            - **data.attachments[].name**:  (Type: string)
+            - **data.attachments[].url**:  (Type: string)
+          - **data.bodyExcerpt**: 公告正文节选（bodyPolicy=excerpt 时，前 600 字） (Type: string)
+          - **data.bodyPolicy**: 来源转载策略：full=全文（已脱敏）、excerpt=前 600 字节选、link_only=只给标题与链接 (Type: string)
+          - **data.bodyText**: 公告正文（bodyPolicy=full 时）；其余情况为 null (Type: string)
+          - **data.city**:  (Type: string)
+          - **data.competitionRatio**:  (Type: number)
+          - **data.consultPhones**: 公告公布的咨询电话；报考条件问题应引导用户咨询 (Type: array)
+            - **data.consultPhones[]**: Items of type string
+          - **data.contentUpdatedAt**: 正文内容最近变更时间（ISO 8601） (Type: string)
+          - **data.daysLeft**:  (Type: integer)
+          - **data.eligibility**: 从职位表汇总的报考条件（学历 / 专业 / 政治面貌 / 基层年限等）；无职位表时为 null，且不是官方资格声明 (Type: object)
+          - **data.examType**:  (Type: string)
+          - **data.examTypeLabel**:  (Type: string)
+          - **data.generatedAt**:  (Type: string)
+          - **data.id**:  (Type: string)
+          - **data.indexable**: 是否满足站内索引条件（内部字段） (Type: boolean)
+          - **data.lastSeenAt**: 最近一次在官方站点看到该公告的时间（ISO 8601） (Type: string)
+          - **data.noticeKind**:  (Type: string)
+          - **data.organizer**:  (Type: string)
+          - **data.otherSources**: 转载同一公告的其他官方来源 (Type: array)
+            - **data.otherSources[].id**:  (Type: string)
+            - **data.otherSources[].sourceName**:  (Type: string)
+            - **data.otherSources[].sourceUrl**:  (Type: string)
+          - **data.positionsCount**:  (Type: integer)
+          - **data.province**:  (Type: string)
+          - **data.qualityFlags**: 机器质量标记；带标记的字段需以官方原文为准 (Type: array)
+            - **data.qualityFlags[]**: Items of type string
+          - **data.recruitCount**:  (Type: integer)
+          - **data.sourceCount**:  (Type: integer)
+          - **data.sourceKey**:  (Type: string)
+          - **data.sourceName**:  (Type: string)
+          - **data.sourcePostedAt**:  (Type: string)
+          - **data.sourcePriority**:  (Type: integer)
+          - **data.sourceUrl**: 官方公告原文链接（主引用） (Type: string)
+          - **data.stage**: 本站按报名截止日推算，非官方字段 (Type: string)
+          - **data.status**: 公告库内状态：published / archived / delisted 等 (Type: string)
+          - **data.summaryShort**:  (Type: string)
+          - **data.timePrecision**: 逐字段时间精度：minute 或 date (Type: object)
+          - **data.timeline**: 公告给出的时间节点（发布 / 报名开始 / 报名截止 / 准考证 / 笔试 / 面试）；只包含原文写明的节点 (Type: array)
+            - **data.timeline[].at**:  (Type: string)
+            - **data.timeline[].key**:  (Type: string)
+            - **data.timeline[].label**:  (Type: string)
+            - **data.timeline[].precision**: date 表示该节点只有日期有效 (Type: string)
+          - **data.title**: 官方公告标题原文 (Type: string)
+          - **data.writtenExamAt**:  (Type: string)
+        - **meta**:  (Type: object)
+          - **meta.generatedAt**:  (Type: string)
+          - **meta.stale**:  (Type: boolean)
+        - **success**:  (Type: boolean)
+
+        ## Original Response
+
+    outputSchema:
+      description: 成功
+      properties:
+        data:
+          description: 招考公告详情。bodyPolicy=full 时给全文（已脱敏），excerpt 时只给前 600 字节选，link_only 时不给正文。
+          properties:
+            applicantCount:
+              type: integer
+            applicantCountLabel:
+              type: string
+            applyEndAt:
+              description: 报名截止时间；为 null 时报名时间见原文。下架公告该字段为 null。
+              type: string
+            applyStartAt:
+              type: string
+            applyUrl:
+              type: string
+            attachments:
+              description: 官方站点上的附件（职位表、公告 PDF 等）；如约见不托管，须链接到官方 URL
+              items:
+                properties:
+                  kind:
+                    type: string
+                  name:
+                    type: string
+                  url:
+                    type: string
+                type: object
+              type: array
+            bodyExcerpt:
+              description: 公告正文节选（bodyPolicy=excerpt 时，前 600 字）
+              type: string
+            bodyPolicy:
+              description: 来源转载策略：full=全文（已脱敏）、excerpt=前 600 字节选、link_only=只给标题与链接
+              type: string
+            bodyText:
+              description: 公告正文（bodyPolicy=full 时）；其余情况为 null
+              type: string
+            city:
+              type: string
+            competitionRatio:
+              type: number
+            consultPhones:
+              description: 公告公布的咨询电话；报考条件问题应引导用户咨询
+              items:
+                type: string
+              type: array
+            contentUpdatedAt:
+              description: 正文内容最近变更时间（ISO 8601）
+              type: string
+            daysLeft:
+              type: integer
+            eligibility:
+              description: 从职位表汇总的报考条件（学历 / 专业 / 政治面貌 / 基层年限等）；无职位表时为 null，且不是官方资格声明
+              type: object
+            examType:
+              type: string
+            examTypeLabel:
+              type: string
+            generatedAt:
+              type: string
+            id:
+              type: string
+            indexable:
+              description: 是否满足站内索引条件（内部字段）
+              type: boolean
+            lastSeenAt:
+              description: 最近一次在官方站点看到该公告的时间（ISO 8601）
+              type: string
+            noticeKind:
+              type: string
+            organizer:
+              type: string
+            otherSources:
+              description: 转载同一公告的其他官方来源
+              items:
+                properties:
+                  id:
+                    type: string
+                  sourceName:
+                    type: string
+                  sourceUrl:
+                    type: string
+                type: object
+              type: array
+            positionsCount:
+              type: integer
+            province:
+              type: string
+            qualityFlags:
+              description: 机器质量标记；带标记的字段需以官方原文为准
+              items:
+                type: string
+              type: array
+            recruitCount:
+              type: integer
+            sourceCount:
+              type: integer
+            sourceKey:
+              type: string
+            sourceName:
+              type: string
+            sourcePostedAt:
+              type: string
+            sourcePriority:
+              type: integer
+            sourceUrl:
+              description: 官方公告原文链接（主引用）
+              type: string
+            stage:
+              description: 本站按报名截止日推算，非官方字段
+              type: string
+            status:
+              description: 公告库内状态：published / archived / delisted 等
+              type: string
+            summaryShort:
+              type: string
+            timePrecision:
+              description: 逐字段时间精度：minute 或 date
+              type: object
+            timeline:
+              description: 公告给出的时间节点（发布 / 报名开始 / 报名截止 / 准考证 / 笔试 / 面试）；只包含原文写明的节点
+              items:
+                properties:
+                  at:
+                    type: string
+                  key:
+                    type: string
+                  label:
+                    type: string
+                  precision:
+                    description: date 表示该节点只有日期有效
+                    type: string
+                type: object
+              type: array
+            title:
+              description: 官方公告标题原文
+              type: string
+            writtenExamAt:
+              type: string
+          type: object
+        meta:
+          properties:
+            generatedAt:
+              type: string
+            stale:
+              type: boolean
+          type: object
+        success:
+          type: boolean
+      type: object
   - name: get_job_detail
     description: 获取单个职位详情 - 按 search_jobs 返回的职位 id 获取详情：岗位职责与要求正文、官方招聘页链接、发布与采集时间。id 必须是返回结果里的原始 UUID，禁止推测或拼接。
     args:
@@ -310,6 +549,233 @@ tools:
               type: array
             total:
               type: integer
+          type: object
+        success:
+          type: boolean
+      type: object
+  - name: search_exam_notices
+    description: |-
+      搜索公务员 / 事业单位招考公告 - 按考试类型、省份、阶段与关键词搜索公务员、事业单位等官方招考公告，返回公告摘要、报名起止、笔试时间、招录人数与官方公告链接。
+
+      公告来自各级公务员主管部门、人社部门与用人单位官网，非第三方聚合；按日刷新，不是实时数据。同一公告被多个官方站点转载时折叠为一条，sourceCount 给出官方来源数。
+
+      stage 与 daysLeft 是本站按报名截止日推算的辅助字段，不是官方字段；timePrecision 标记为 date 的时间只有日期有效，转述时不要补具体时刻。空结果表示该条件下确实没有公告，不代表接口失败。
+    args:
+      - name: exam_type
+        description: 考试类型。不传则不限类型。
+        type: string
+        enum:
+          - civil_national
+          - civil_provincial
+          - public_institution
+          - teacher
+          - medical
+          - sanzhi
+          - xuandiao
+          - military_civilian
+          - other
+        position: query
+      - name: limit
+        description: 返回条数上限，默认 20，最大 50。
+        type: integer
+        position: query
+      - name: offset
+        description: 偏移量，从 0 开始，最大 500（超出按 500 处理）。
+        type: integer
+        position: query
+      - name: province
+        description: 省级地区名，按用户书写方式传入（如「广东」「北京」）；「全国」匹配国考等全国性公告。不要转成拼音。
+        type: string
+        position: query
+      - name: q
+        description: 自由关键词，匹配公告标题与主办单位（如「计算机」「教育局」）。
+        type: string
+        position: query
+      - name: sort
+        description: 结果排序。deadline=报名截止由近到远（只覆盖未来 30 天内截止的公告）；latest=按官方发布日期倒序。查询 stage=apply_closed 或 exam_done 时必须传 latest，否则已截止公告会被截止日窗口过滤掉。不传时：带 q 按相关度，否则按 deadline。
+        type: string
+        enum:
+          - deadline
+          - latest
+        position: query
+      - name: stage
+        description: 生命周期阶段（本站按报名截止日推算，非官方字段）：apply_open=正在报名（默认，避免误返回已截止公告）、upcoming=报名未开始、apply_closed=报名已截止、exam_done=笔试已结束、published=公告未给出截止时间。
+        type: string
+        enum:
+          - apply_open
+          - upcoming
+          - apply_closed
+          - exam_done
+          - published
+        position: query
+    requestTemplate:
+      url: https://www.ruyuejian.com/api/exams/notices
+      method: GET
+    responseTemplate:
+      prependBody: |+
+        # API Response Information
+
+        Below is the response from an API call. To help you understand the data, I've provided:
+
+        1. A detailed description of all fields in the response structure
+        2. The complete API response
+
+        ## Response Structure
+
+        > Content-Type: application/json
+
+        - **data**:  (Type: object)
+          - **data.hasMore**: 是否还有下一页（offset + items.length < total） (Type: boolean)
+          - **data.items**: 已折叠的公告列表；空数组表示该条件下确实没有公告 (Type: array)
+            - **data.items[].applicantCount**: 官方公布的报名或通过资格审查人数；未公布为 null (Type: integer)
+            - **data.items[].applicantCountLabel**: 人数的官方口径说明 (Type: string)
+            - **data.items[].applyEndAt**: 报名截止时间（ISO 8601）。须原样转述，不得换算、取整或推断；为 null 时报名时间见原文。 (Type: string)
+            - **data.items[].applyStartAt**: 报名开始时间（ISO 8601）；未公布为 null (Type: string)
+            - **data.items[].applyUrl**: 公告给出的官方报名入口；未给出为 null (Type: string)
+            - **data.items[].city**: 市级地区（公告写明时才有） (Type: string)
+            - **data.items[].competitionRatio**: 报名人数 / 招录人数；仅在两者都有官方数字时给出 (Type: number)
+            - **data.items[].daysLeft**: 距报名截止的自然日数，仅 apply_open 时给出；为估算值，需提示用户以官方页面为准 (Type: integer)
+            - **data.items[].examType**: 考试类型 (Type: string)
+            - **data.items[].examTypeLabel**: 考试类型中文标签，如 省考 / 事业单位 / 国考 (Type: string)
+            - **data.items[].id**: 公告 UUID，用于查询详情 (Type: string)
+            - **data.items[].noticeKind**: 公告归类（正文 / 职位表等） (Type: string)
+            - **data.items[].organizer**: 公告中给出的主管部门或用人单位原文 (Type: string)
+            - **data.items[].positionsCount**: 已解析的职位表行数；0 表示未解析（见 qualityFlags） (Type: integer)
+            - **data.items[].province**: 省级地区；全国性公告可为「全国」或 null (Type: string)
+            - **data.items[].qualityFlags**: 机器质量标记（needs_review / low_confidence_dates / positions_unparsed / ocr_low_confidence 等）；带标记的字段需以官方原文为准 (Type: array)
+              - **data.items[].qualityFlags[]**: Items of type string
+            - **data.items[].recruitCount**: 公告公布的招录人数；未公布为 null (Type: integer)
+            - **data.items[].sourceCount**: 转载同一公告的官方来源数 (Type: integer)
+            - **data.items[].sourceKey**: 来源站点标识 (Type: string)
+            - **data.items[].sourceName**: 来源站点名称 (Type: string)
+            - **data.items[].sourcePostedAt**: 官方站点发布日期（ISO 8601） (Type: string)
+            - **data.items[].sourcePriority**: 来源优先级，数字越小越优先 (Type: integer)
+            - **data.items[].sourceUrl**: 官方公告原文链接（回答时的主引用） (Type: string)
+            - **data.items[].stage**: 本站按报名截止日推算的生命周期阶段，非官方字段 (Type: string)
+            - **data.items[].summaryShort**: 由结构化字段拼装的摘要，非模型生成 (Type: string)
+            - **data.items[].timePrecision**: 逐字段时间精度：minute 或 date；date 表示没有官方时刻 (Type: object)
+            - **data.items[].title**: 官方公告标题原文 (Type: string)
+            - **data.items[].writtenExamAt**: 笔试时间（ISO 8601）；timePrecision.written_exam_at 为 date 时只有日期有效，不要补具体时刻。 (Type: string)
+          - **data.total**: 符合条件的公告总数（折叠后，不是本页条数） (Type: integer)
+        - **meta**:  (Type: object)
+          - **meta.generatedAt**:  (Type: string)
+          - **meta.stale**: 部分官方来源未按期刷新；为 true 时需提示用户时间可能滞后于官方页面 (Type: boolean)
+        - **success**:  (Type: boolean)
+
+        ## Original Response
+
+    outputSchema:
+      description: 成功。空数组表示该条件下确实没有公告。
+      properties:
+        data:
+          properties:
+            hasMore:
+              description: 是否还有下一页（offset + items.length < total）
+              type: boolean
+            items:
+              description: 已折叠的公告列表；空数组表示该条件下确实没有公告
+              items:
+                description: 招考公告摘要（列表项）。同一公告被多个官方站点转载时折叠为一条，sourceCount 为官方来源数。
+                properties:
+                  applicantCount:
+                    description: 官方公布的报名或通过资格审查人数；未公布为 null
+                    type: integer
+                  applicantCountLabel:
+                    description: 人数的官方口径说明
+                    type: string
+                  applyEndAt:
+                    description: 报名截止时间（ISO 8601）。须原样转述，不得换算、取整或推断；为 null 时报名时间见原文。
+                    type: string
+                  applyStartAt:
+                    description: 报名开始时间（ISO 8601）；未公布为 null
+                    type: string
+                  applyUrl:
+                    description: 公告给出的官方报名入口；未给出为 null
+                    type: string
+                  city:
+                    description: 市级地区（公告写明时才有）
+                    type: string
+                  competitionRatio:
+                    description: 报名人数 / 招录人数；仅在两者都有官方数字时给出
+                    type: number
+                  daysLeft:
+                    description: 距报名截止的自然日数，仅 apply_open 时给出；为估算值，需提示用户以官方页面为准
+                    type: integer
+                  examType:
+                    description: 考试类型
+                    type: string
+                  examTypeLabel:
+                    description: 考试类型中文标签，如 省考 / 事业单位 / 国考
+                    type: string
+                  id:
+                    description: 公告 UUID，用于查询详情
+                    type: string
+                  noticeKind:
+                    description: 公告归类（正文 / 职位表等）
+                    type: string
+                  organizer:
+                    description: 公告中给出的主管部门或用人单位原文
+                    type: string
+                  positionsCount:
+                    description: 已解析的职位表行数；0 表示未解析（见 qualityFlags）
+                    type: integer
+                  province:
+                    description: 省级地区；全国性公告可为「全国」或 null
+                    type: string
+                  qualityFlags:
+                    description: 机器质量标记（needs_review / low_confidence_dates / positions_unparsed / ocr_low_confidence 等）；带标记的字段需以官方原文为准
+                    items:
+                      type: string
+                    type: array
+                  recruitCount:
+                    description: 公告公布的招录人数；未公布为 null
+                    type: integer
+                  sourceCount:
+                    description: 转载同一公告的官方来源数
+                    type: integer
+                  sourceKey:
+                    description: 来源站点标识
+                    type: string
+                  sourceName:
+                    description: 来源站点名称
+                    type: string
+                  sourcePostedAt:
+                    description: 官方站点发布日期（ISO 8601）
+                    type: string
+                  sourcePriority:
+                    description: 来源优先级，数字越小越优先
+                    type: integer
+                  sourceUrl:
+                    description: 官方公告原文链接（回答时的主引用）
+                    type: string
+                  stage:
+                    description: 本站按报名截止日推算的生命周期阶段，非官方字段
+                    type: string
+                  summaryShort:
+                    description: 由结构化字段拼装的摘要，非模型生成
+                    type: string
+                  timePrecision:
+                    description: 逐字段时间精度：minute 或 date；date 表示没有官方时刻
+                    type: object
+                  title:
+                    description: 官方公告标题原文
+                    type: string
+                  writtenExamAt:
+                    description: 笔试时间（ISO 8601）；timePrecision.written_exam_at 为 date 时只有日期有效，不要补具体时刻。
+                    type: string
+                type: object
+              type: array
+            total:
+              description: 符合条件的公告总数（折叠后，不是本页条数）
+              type: integer
+          type: object
+        meta:
+          properties:
+            generatedAt:
+              type: string
+            stale:
+              description: 部分官方来源未按期刷新；为 true 时需提示用户时间可能滞后于官方页面
+              type: boolean
           type: object
         success:
           type: boolean

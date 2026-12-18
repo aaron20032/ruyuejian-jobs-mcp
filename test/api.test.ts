@@ -15,7 +15,7 @@ describe('JobsApi', () => {
     expect(Object.fromEntries(url.searchParams)).toMatchObject({
       job_title: '前端', location: '北京', company_name: '腾讯', recruitment_type: 'social', sort: 'default', limit: '20', offset: '40',
     });
-    expect(options.headers).toMatchObject({ Accept: 'application/json', 'User-Agent': 'ruyuejian-jobs-mcp/0.5.0' });
+    expect(options.headers).toMatchObject({ Accept: 'application/json', 'User-Agent': 'ruyuejian-jobs-mcp/0.6.0' });
     expect(options.headers).not.toHaveProperty('Authorization');
   });
 
@@ -57,6 +57,33 @@ describe('JobsApi', () => {
     expect(surfaceOf(0)).toBe('stdio');
     expect(surfaceOf(1)).toBe('hosted');
     expect(surfaceOf(2)).toBe('stdio');
+  });
+
+  it('maps exam-notice inputs to the exams API and treats a missing detail as null', async () => {
+    const fetchMock = vi.fn(async (url: URL) => {
+      if (url.pathname.endsWith('/notices/22222222-2222-4222-8222-222222222222')) return new Response(JSON.stringify({ success: false, error: '公告不存在', code: 'NOT_FOUND' }), { status: 404 });
+      return new Response(JSON.stringify({ success: true, data: { items: [], total: 0, hasMore: false } }), { status: 200 });
+    });
+    const api = new JobsApi('https://example.test/api', fetchMock);
+
+    await withClientIp(api, '203.0.113.9').searchExamNotices({ examType: 'civil_national', province: '全国', stage: 'apply_open', q: '税务', sort: 'deadline', limit: 20, offset: 0 });
+    const [listUrl, listOptions] = fetchMock.mock.calls[0] as unknown as [URL, RequestInit];
+    expect(listUrl.pathname).toBe('/api/exams/notices');
+    expect(Object.fromEntries(listUrl.searchParams)).toEqual({ stage: 'apply_open', sort: 'deadline', limit: '20', offset: '0', exam_type: 'civil_national', province: '全国', q: '税务' });
+    // The hosted/shared gateway keeps per-caller attribution for exam calls too.
+    expect(listOptions.headers).toMatchObject({ 'X-Forwarded-For': '203.0.113.9' });
+
+    expect(await withClientIp(api, '203.0.113.9').getExamNotice('22222222-2222-4222-8222-222222222222')).toBeNull();
+    expect((fetchMock.mock.calls[1] as unknown as [URL])[0].pathname).toBe('/api/exams/notices/22222222-2222-4222-8222-222222222222');
+  });
+
+  it('reports an undeployed exams endpoint (HTTP 404) as a non-retryable rejection without registration copy', async () => {
+    const fetchMock = vi.fn(async () => new Response(JSON.stringify({ success: false, error: 'Not Found' }), { status: 404 }));
+    const api = new JobsApi('https://example.test/api', fetchMock);
+
+    await expect(api.searchExamNotices({ stage: 'apply_open', sort: 'deadline', limit: 5, offset: 0 })).rejects.toMatchObject({
+      code: 'UPSTREAM_REJECTED', retryable: false, message: expect.stringContaining('HTTP 404'),
+    });
   });
 
   it('keeps the upstream budget process-wide across client-bound views', async () => {

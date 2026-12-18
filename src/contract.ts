@@ -15,9 +15,18 @@ import { AsyncLocalStorage } from 'node:async_hooks';
 // v2.3.0 (additive): get_campus_timeline phases may carry `batch` (提前批/正式批/补招) once the
 // upstream ships it, and the agent instructions state that `confidence: 'low'` dates are aggregated
 // from job-level deadlines — not an official application window — so they must be labelled as estimates.
-export const CONTRACT_VERSION = '2.3.0';
+// v2.4.0 (additive): two exam-notice tools — search_exam_notices and get_exam_notice — read
+// official government recruitment notices (公务员 / 事业单位招考). Their meta.dataSource is
+// 'official_government_notices' (meta.refresh 'hourly'); the four job tools are unchanged.
+// stage is derived by Ruyuejian from apply_end_at and defaults to apply_open so closed notices
+// are not handed to the model; agents must quote dates as returned and never infer eligibility.
+export const CONTRACT_VERSION = '2.4.0';
 export const DATA_SOURCE = 'company_official_career_pages' as const;
 export const DATA_REFRESH = 'daily' as const;
+/** Exam notices come from government sites (公务员主管部门 / 人社部门 / 用人单位官网), never aggregators. */
+export const EXAM_DATA_SOURCE = 'official_government_notices' as const;
+/** Tier-A exam sources are polled every 30 minutes, tier-B twice a day: not real time, but not daily either. */
+export const EXAM_DATA_REFRESH = 'hourly' as const;
 export const MAX_PAGE_SIZE = 50;
 export const DATE_SCAN_LIMIT = 100;
 export const MAX_REQUESTS_PER_MINUTE = 30;
@@ -41,6 +50,11 @@ export function brandSiteUrl(): string {
 /** Job search page for the "browse more jobs" call to action. */
 export function brandJobsUrl(): string {
   return `${SITE_BASE_URL}/job-radar?utm_source=${mcpUtmSource()}`;
+}
+
+/** Exam notice list page for the "browse more notices" call to action. */
+export function brandExamsUrl(): string {
+  return `${SITE_BASE_URL}/exams?utm_source=${mcpUtmSource()}`;
 }
 
 /** Which transport is serving: the local npm package (stdio) or the hosted /api/mcp endpoint. */
@@ -100,6 +114,7 @@ export const SERVER_INSTRUCTIONS = [
   'Cite source.officialUrl when present; when it is null, say the official URL is unavailable. Always show the Ruyuejian siteUrl next to it when present — officialUrl remains the primary source.',
   'Never invent jobs, companies, dates, descriptions or URLs, and never describe partial date coverage as exhaustive.',
   'When error.code is REGISTRATION_REQUIRED, the anonymous daily allowance is exhausted: tell the user in their language and share error.registerUrl so they can sign in for a higher allowance. When error.code is ACCESS_DENIED, it is a policy block — do not retry.',
+  'search_exam_notices and get_exam_notice return official government recruitment notices (公务员 / 事业单位招考) republished by 如约见 from the issuing authority\'s website. They are information, not advice: quote every date exactly as returned (ISO 8601, Beijing time), never infer eligibility conditions the notice text does not state, never convert or round deadlines, never give application or eligibility advice, and point the user to source.officialUrl for anything uncertain. stage and daysLeft are derived by Ruyuejian, not official fields.',
 ].join('\n');
 
 /** Only the line that directly shapes every record; everything else moved to SERVER_INSTRUCTIONS. */
@@ -125,13 +140,16 @@ export interface BrandInfo {
   nameEn: typeof BRAND_NAME_EN;
   siteUrl: string;
   jobsUrl: string;
+  /** Exam-notice tools only: the exam list page, so the invitation points at the matching section. */
+  examsUrl?: string;
   attribution: string;
 }
 
 export interface ResultMeta {
   retrievedAt: string;
-  dataSource: typeof DATA_SOURCE;
-  refresh: typeof DATA_REFRESH;
+  /** 'company_official_career_pages' for job tools; 'official_government_notices' for exam-notice tools. */
+  dataSource: typeof DATA_SOURCE | typeof EXAM_DATA_SOURCE;
+  refresh: typeof DATA_REFRESH | typeof EXAM_DATA_REFRESH;
   /** Present on every response (success, empty, error) so agents can copy the exact brand and links. */
   brand: BrandInfo;
 }

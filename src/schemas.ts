@@ -5,6 +5,8 @@ import {
   CONTRACT_VERSION,
   DATA_REFRESH,
   DATA_SOURCE,
+  EXAM_DATA_REFRESH,
+  EXAM_DATA_SOURCE,
   MAX_PAGE_SIZE,
 } from './contract.js';
 
@@ -43,6 +45,31 @@ export const ListCompaniesInputSchema = z.object({
 });
 
 export const EmptyInputSchema = z.object({});
+
+export const EXAM_TYPES = ['civil_national', 'civil_provincial', 'public_institution', 'teacher', 'medical', 'sanzhi', 'xuandiao', 'military_civilian', 'other'] as const;
+/** Values the upstream stage filter accepts (published = the notice states no application deadline). */
+export const EXAM_STAGE_FILTERS = ['apply_open', 'upcoming', 'apply_closed', 'exam_done', 'published'] as const;
+/** Every value the upstream can derive; archived / delisted never appear in lists but a detail may carry them. */
+export const EXAM_STAGES = [...EXAM_STAGE_FILTERS, 'archived', 'delisted'] as const;
+
+export const SearchExamNoticesInputSchema = z.object({
+  examType: z.enum(EXAM_TYPES).optional()
+    .describe('Notice category. civil_national = 国考 (national civil service), civil_provincial = 省考 (provincial civil service), public_institution = 事业单位, teacher = 教师编, medical = 医疗编, sanzhi = 三支一扶, xuandiao = 选调, military_civilian = 军队文职.'),
+  province: z.string().trim().min(1).max(32).optional()
+    .describe('Chinese province-level name exactly as written by users, for example "广东" or "北京". "全国" matches nationwide notices such as 国考. Do not convert it to a slug or pinyin.'),
+  stage: z.enum(EXAM_STAGE_FILTERS).default('apply_open')
+    .describe('Lifecycle stage derived by Ruyuejian from the application deadline: apply_open = applications accepted now (default, so closed notices are not returned by mistake), upcoming = applications not open yet, apply_closed = deadline passed, exam_done = written exam over, published = the notice states no deadline. It is not an official field.'),
+  q: z.string().trim().min(1).max(60).optional()
+    .describe('Free-text filter matched against the notice title and organizer, for example "计算机" or "教育局". Optional.'),
+  sort: z.enum(['deadline', 'latest']).optional()
+    .describe('Result ordering. "deadline" = soonest application deadline first (default for apply_open / upcoming); "latest" = newest official publication date first. stage apply_closed / exam_done always use "latest"; the applied value is echoed as data.query.sortApplied.'),
+  limit: z.number().int().min(1).max(MAX_PAGE_SIZE).default(20).describe('Maximum notices to return.'),
+  offset: z.number().int().min(0).max(500).default(0).describe('Zero-based upstream page offset (upstream caps it at 500).'),
+});
+
+export const ExamNoticeIdInputSchema = z.object({
+  id: z.string().uuid().describe('Exact notice UUID returned by search_exam_notices.'),
+});
 
 const SourceSchema = z.object({
   officialUrl: z.string().url().nullable(),
@@ -165,14 +192,87 @@ const BrandSchema = z.object({
   nameEn: z.literal(BRAND_NAME_EN),
   siteUrl: z.string().url(),
   jobsUrl: z.string().url(),
+  examsUrl: z.string().url().optional().describe('Present on exam-notice tools: the Ruyuejian exam list page to invite the user to browse.'),
   attribution: z.string().describe('Ready-to-copy source attribution sentence.'),
 });
 
 const MetaSchema = z.object({
   retrievedAt: z.string(),
-  dataSource: z.literal(DATA_SOURCE),
-  refresh: z.literal(DATA_REFRESH),
+  dataSource: z.union([z.literal(DATA_SOURCE), z.literal(EXAM_DATA_SOURCE)])
+    .describe('company_official_career_pages for job tools; official_government_notices for exam-notice tools.'),
+  refresh: z.union([z.literal(DATA_REFRESH), z.literal(EXAM_DATA_REFRESH)]),
   brand: BrandSchema,
+});
+
+const isoNullable = z.string().nullable().describe('ISO 8601 timestamp (Beijing time converted to UTC) exactly as published; null when the notice does not state it. Never infer a value for null.');
+
+const ExamNoticeSchema = z.object({
+  id: z.string(),
+  title: z.string().describe('Official notice title, verbatim.'),
+  examType: z.enum(EXAM_TYPES),
+  examTypeLabel: z.string().describe('Chinese label such as 省考 / 事业单位.'),
+  province: z.string().nullable(),
+  city: z.string().nullable(),
+  organizer: z.string().nullable().describe('Recruiting authority or employer as stated in the notice.'),
+  recruitCount: z.number().int().nullable().describe('Number of positions the notice states it recruits; null when the notice does not state it.'),
+  sourcePostedAt: isoNullable.describe('Publication date on the issuing authority\'s website.'),
+  applyStartAt: isoNullable,
+  applyEndAt: isoNullable.describe('Application deadline exactly as extracted. Quote it as returned; do not convert or round it.'),
+  writtenExamAt: isoNullable.describe('Written exam date. When timePrecision.written_exam_at is "date" only the day is official — do not present a time of day.'),
+  stage: z.enum(EXAM_STAGES).describe('Derived by Ruyuejian from applyEndAt; not an official field.'),
+  daysLeft: z.number().int().nullable().describe('Calendar days until applyEndAt (apply_open only). An estimate: tell the user to confirm on the official page.'),
+  summaryShort: z.string().nullable().describe('Template string assembled from structured fields; never model-generated.'),
+  source: z.object({
+    officialUrl: z.string().url().nullable().describe('Notice page on the issuing government site. The primary citation; null means unavailable.'),
+    sourceName: z.string(),
+  }),
+  sourceCount: z.number().int().describe('Official sources carrying the same notice (cross-site republications folded into one record).'),
+  siteUrl: z.string().url().optional().describe('Ruyuejian page for the notice; omitted when the upstream id is not a canonical UUID.'),
+  applyUrl: z.string().url().nullable().describe('Official application portal when the notice states one.'),
+  positionsCount: z.number().int().describe('Rows in the parsed position table; 0 when the table could not be parsed (see qualityFlags).'),
+  timePrecision: z.record(z.string(), z.string()).describe('Per-field precision: "minute" or "date". Fields with "date" carry no official time of day.'),
+  qualityFlags: z.array(z.string()).describe('Machine flags such as needs_review, low_confidence_dates, positions_unparsed, ocr_low_confidence. Tell the user to rely on the official page for flagged fields.'),
+});
+
+const ExamSearchDataSchema = z.object({
+  query: z.object({
+    examTypeApplied: z.enum(EXAM_TYPES).nullable(),
+    province: z.string().nullable(),
+    stageApplied: z.enum(EXAM_STAGE_FILTERS),
+    sortApplied: z.enum(['deadline', 'latest']),
+    q: z.string().nullable(),
+  }),
+  notices: z.array(ExamNoticeSchema),
+  total: z.number().describe('Folded notices matching the filters (before limit/offset).'),
+  returned: z.number(),
+  nextOffset: z.number().nullable(),
+  stale: z.boolean().describe('True when some sources have not refreshed on schedule: tell the user times may lag the official page.'),
+});
+
+const ExamNoticeDetailSchema = ExamNoticeSchema.extend({
+  status: z.string(),
+  bodyPolicy: z.enum(['full', 'excerpt', 'link_only']).describe('full = full notice text (PII scrubbed); excerpt = first 600 characters; link_only = title and link only (the source forbids republication).'),
+  bodyText: z.string().nullable(),
+  bodyExcerpt: z.string().nullable(),
+  timeline: z.array(z.object({
+    key: z.string(),
+    label: z.string(),
+    at: isoNullable,
+    precision: z.enum(['minute', 'date']),
+  })).describe('Milestones stated in the notice (publication, application window, exam). Only stated nodes are present.'),
+  attachments: z.array(z.object({
+    url: z.string(),
+    name: z.string().nullable(),
+    kind: z.string(),
+  })).describe('Files on the official site (position tables, announcement PDFs). Ruyuejian does not host them; link to the official URL.'),
+  eligibility: z.record(z.string(), z.unknown()).nullable().describe('Aggregated from the position table (education / majors / political status / grassroots experience); null when no table was parsed.'),
+  otherSources: z.array(z.object({
+    id: z.string(),
+    sourceName: z.string(),
+    sourceUrl: z.string().url(),
+    siteUrl: z.string().url().optional(),
+  })).describe('Other official sources carrying the same notice.'),
+  consultPhones: z.array(z.string()).describe('Consultation phones the notice publishes for applicants; point users here for eligibility questions.'),
 });
 
 function envelope<T extends z.ZodType>(dataSchema: T) {
@@ -196,7 +296,11 @@ export const SearchJobsOutputSchema = envelope(SearchDataSchema);
 export const JobDetailOutputSchema = envelope(DetailDataSchema);
 export const ListCompaniesOutputSchema = envelope(CompaniesDataSchema);
 export const CampusTimelineOutputSchema = envelope(CampusDataSchema);
+export const SearchExamNoticesOutputSchema = envelope(ExamSearchDataSchema);
+export const ExamNoticeDetailOutputSchema = envelope(z.object({ notice: ExamNoticeDetailSchema.nullable() }));
 
 export type SearchJobsInput = z.infer<typeof SearchJobsInputSchema>;
 export type JobIdInput = z.infer<typeof JobIdInputSchema>;
 export type ListCompaniesInput = z.infer<typeof ListCompaniesInputSchema>;
+export type SearchExamNoticesInput = z.infer<typeof SearchExamNoticesInputSchema>;
+export type ExamNoticeIdInput = z.infer<typeof ExamNoticeIdInputSchema>;

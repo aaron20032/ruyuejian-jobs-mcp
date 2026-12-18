@@ -271,3 +271,215 @@ tools:
         转述批次时间时请带上置信度与来源链接，并提醒以企业官方公告为准；未收录的企业请说明暂未收录，不要编造日期。
         {{- end }}
         {{- end }}
+
+  - name: search_exam_notices
+    description: >-
+      搜索如约见（Ruyuejian）公务员 / 事业单位招考公告库：按考试类型、省份、阶段与关键词检索，返回公告摘要、报名起止、笔试时间、招录人数与官方公告链接。
+      公告来自各级公务员主管部门、人社部门与用人单位官网，非第三方聚合；按日刷新，不是实时数据；同一公告被多个官方站点转载时折叠为一条（sourceCount 为官方来源数）。
+      stage 是本站按报名截止日推算的辅助字段（默认 apply_open=正在报名，避免误返回已截止公告），不是官方字段；查询 stage=apply_closed 或 exam_done 时必须同时传 sort=latest，否则已截止公告会被截止日窗口过滤掉。
+      日期必须原样引用，禁止换算、取整或推断；timePrecision 标记为 date 的字段只有日期有效，不要补具体时刻。
+      返回空结果表示该条件下确实没有公告（不是接口故障），请如实说明，禁止编造公告、日期、人数或链接。
+    args:
+      - name: exam_type
+        description: 考试类型，不传则不限。civil_national=国考，civil_provincial=省考，public_institution=事业单位，teacher=教师，medical=医疗卫生，sanzhi=三支一扶，xuandiao=选调，military_civilian=军队文职，other=其他。
+        type: string
+        enum:
+          - civil_national
+          - civil_provincial
+          - public_institution
+          - teacher
+          - medical
+          - sanzhi
+          - xuandiao
+          - military_civilian
+          - other
+        position: query
+      - name: province
+        description: 省级地区名，按用户书写方式传入（如「广东」「北京」）；「全国」匹配国考等全国性公告。不要转成拼音。
+        type: string
+        position: query
+      - name: stage
+        description: 生命周期阶段：apply_open=正在报名（默认）、upcoming=报名未开始、apply_closed=报名已截止、exam_done=笔试已结束、published=公告未给出截止时间。本站推算，非官方字段。
+        type: string
+        enum:
+          - apply_open
+          - upcoming
+          - apply_closed
+          - exam_done
+          - published
+        default: apply_open
+        position: query
+      - name: q
+        description: 自由关键词，匹配公告标题与主办单位（如「计算机」「教育局」）。
+        type: string
+        position: query
+      - name: sort
+        description: 排序。deadline=报名截止由近到远（只覆盖未来 30 天内截止的公告）；latest=官方发布日期倒序。查询 apply_closed / exam_done 时必须传 latest。不传时：带 q 按相关度，否则 deadline。
+        type: string
+        enum:
+          - deadline
+          - latest
+        position: query
+      - name: limit
+        description: 返回条数上限，默认 20，最大 50。
+        type: integer
+        default: 20
+        position: query
+      - name: offset
+        description: 偏移量，从 0 开始，最大 500。
+        type: integer
+        default: 0
+        position: query
+    requestTemplate:
+      url: https://www.ruyuejian.com/api/exams/notices
+      method: GET
+      headers:
+        - key: X-Ruyuejian-Channel
+          value: '{{.config.channel}}'
+        - key: X-Ruyuejian-Channel-Key
+          value: '{{.config.channelKey}}'
+    errorResponseTemplate: |-
+      如约见招考公告检索本次调用未成功（接口返回非 2xx）。
+      错误说明：{{ .error | default "接口未返回错误说明" }}{{ if .code }}（code={{ .code }}）{{ end }}
+      {{- if eq .code "JOBS_QUOTA_EXCEEDED" }} 这是当日招考接口额度用尽：请提示用户到 https://www.ruyuejian.com/mcp 注册后继续，或改用官方 npm / 远程 MCP 服务。
+      {{- end }}
+      {{- if eq .code "JOBS_CHANNEL_QUOTA_EXCEEDED" }} 这是本渠道当日额度用尽，暂不可重试；请如实告知用户稍后再试。
+      {{- end }}
+      {{- if eq .code "JOBS_ACCESS_DENIED" }} 这是平台策略拦截，请勿重试。
+      {{- end }}
+      请如实把失败原因告知用户，禁止改用其他来源或编造公告、日期与链接。
+    responseTemplate:
+      body: |
+        {{- if not .success }}
+        调用未成功：{{ .error }}{{ if .code }}（code={{ .code }}）{{ end }}
+        请把该错误如实告知用户（code=JOBS_QUOTA_EXCEEDED 表示当日额度用尽，可在 https://www.ruyuejian.com/mcp 注册后获得更高额度），不要改用其他来源作答。
+        {{- else if not .data.items }}
+        本次筛选没有匹配的招考公告。这是「该条件下确实没有公告」，不是接口故障：请如实说明，并建议放宽省份、考试类型或阶段（正在报名的公告可用 stage=apply_open 查看）。禁止编造公告、日期、人数或链接。
+        {{- else }}
+        数据来源：如约见 Ruyuejian（https://www.ruyuejian.com）· 公告来自各级公务员主管部门、人社部门与用人单位官网，非第三方聚合；按日刷新，非实时。
+        {{- if .meta.stale }}
+        ⚠️ 部分官方来源未按期刷新，时间可能滞后于官方页面，请提示用户以官方公告为准。
+        {{- end }}
+        符合条件的公告共 {{ .data.total }} 条，以下为本次返回的 {{ len .data.items }} 条{{ if .data.hasMore }}（还有更多，可增大 offset 翻页）{{ end }}。
+        {{- range $i, $j := .data.items }}
+
+        ## {{ add $i 1 }}. {{ $j.title }}
+        - 类型：{{ $j.examTypeLabel }}{{ if $j.province }} ｜ 地区：{{ $j.province }}{{ if $j.city }}·{{ $j.city }}{{ end }}{{ end }}{{ if $j.organizer }} ｜ 主办：{{ $j.organizer }}{{ end }}
+        - 招录人数：{{ $j.recruitCount | default "未公布" }}{{ if $j.recruitCount }} 人{{ end }}{{ if $j.positionsCount }} ｜ 已解析职位 {{ $j.positionsCount }} 个{{ end }}{{ if $j.sourceCount }} ｜ 同公告官方来源 {{ $j.sourceCount }} 处{{ end }}
+        - 报名：{{ $j.applyStartAt | default "开始时间未公布" }} → {{ $j.applyEndAt | default "截止时间未公布" }} ｜ 笔试：{{ $j.writtenExamAt | default "未公布" }}
+        - 阶段：{{ if eq $j.stage "apply_open" }}正在报名{{ else if eq $j.stage "upcoming" }}报名未开始{{ else if eq $j.stage "apply_closed" }}报名已截止{{ else if eq $j.stage "exam_done" }}笔试已结束{{ else if eq $j.stage "published" }}报名时间见原文{{ else }}{{ $j.stage }}{{ end }}{{ if $j.daysLeft }}（距报名截止约 {{ $j.daysLeft }} 天）{{ end }} —— 本站推算，非官方字段
+        - 官方公告：{{ $j.sourceUrl }}{{ if $j.applyUrl }} ｜ 官方报名入口：{{ $j.applyUrl }}{{ end }}
+        - 如约见公告页：https://www.ruyuejian.com/exams/{{ $j.id }}?utm_source=mcp_higress （id: {{ $j.id }}，可调用 get_exam_notice 获取正文、附件与咨询电话）
+        {{- end }}
+
+        回答时每条公告都要带上「官方公告」链接并原样引用日期；timePrecision 标记为 date 的字段只说到日，不要补具体时刻；stage / daysLeft 为本站推算，需提示用户以官方公告为准。只使用以上记录，不要补充未出现的公告、日期、人数或链接。
+        {{- end }}
+
+  - name: get_exam_notice
+    description: >-
+      按 search_exam_notices 返回的公告 id 获取单条招考公告详情：官方公告正文（受来源转载策略限制）、时间线、官方附件、同一公告的其他官方来源与咨询电话。
+      id 必须是上一步返回的原始 UUID，禁止推测、改写或拼接。
+      返回 404 表示公告不存在或已下架，请如实告知，不要凭记忆补写公告内容；下架公告只保留标题与来源，不要描述其原有内容。
+      日期必须原样引用；timePrecision 标记为 date 的字段只有日期有效。报考条件以公告原文与官方咨询电话为准，不要自行推断资格。
+    args:
+      - name: id
+        description: 公告 UUID，取自 search_exam_notices 结果中的 id。
+        type: string
+        required: true
+        position: path
+    requestTemplate:
+      url: https://www.ruyuejian.com/api/exams/notices/{id}
+      method: GET
+      headers:
+        - key: X-Ruyuejian-Channel
+          value: '{{.config.channel}}'
+        - key: X-Ruyuejian-Channel-Key
+          value: '{{.config.channelKey}}'
+    errorResponseTemplate: |-
+      如约见招考公告详情本次调用未成功（接口返回非 2xx）。
+      错误说明：{{ .error | default "接口未返回错误说明（公告可能已下架）" }}{{ if .code }}（code={{ .code }}）{{ end }}
+      {{- if eq .code "NOT_FOUND" }} 该公告不存在或已下架：请如实告知用户，禁止凭记忆补写公告内容。
+      {{- end }}
+      {{- if eq .code "JOBS_QUOTA_EXCEEDED" }} 这是当日招考接口额度用尽：请提示用户到 https://www.ruyuejian.com/mcp 注册后继续。
+      {{- end }}
+      {{- if eq .code "JOBS_CHANNEL_QUOTA_EXCEEDED" }} 这是本渠道当日额度用尽，暂不可重试；请如实告知用户稍后再试。
+      {{- end }}
+      请如实告知用户未取到详情，禁止改用其他来源或编造正文、日期与链接。
+    responseTemplate:
+      body: |
+        {{- if not .success }}
+        未取到该公告：{{ .error }}{{ if .code }}（code={{ .code }}）{{ end }}
+        {{- if eq .code "NOT_FOUND" }}
+        该公告不存在或已下架，请如实告知用户，禁止凭记忆补写公告内容。
+        {{- else }}
+        请如实告知用户本次未取到公告详情，不要编造正文、日期或链接。
+        {{- end }}
+        {{- else if eq .data.status "delisted" }}
+        该公告已下架或过期：如约见只保留标题与来源壳页，不展示正文、时间、职位与报名入口。
+        请如实告知用户，并引导其打开官方来源核实；禁止描述该公告原有内容。
+
+        # {{ .data.title }}
+        - 官方来源：{{ .data.sourceUrl }}
+        {{- else }}
+        数据来源：如约见 Ruyuejian（https://www.ruyuejian.com）· 公告来自各级公务员主管部门、人社部门与用人单位官网，非第三方聚合；按日刷新，非实时。
+
+        # {{ .data.title }}
+        {{- if .data.summaryShort }}
+        > {{ .data.summaryShort }}
+        {{- end }}
+        - 类型：{{ .data.examTypeLabel }}{{ if .data.province }} ｜ 地区：{{ .data.province }}{{ if .data.city }}·{{ .data.city }}{{ end }}{{ end }}{{ if .data.organizer }} ｜ 主办：{{ .data.organizer }}{{ end }}
+        - 招录人数：{{ .data.recruitCount | default "未公布" }}{{ if .data.recruitCount }} 人{{ end }}{{ if .data.applicantCount }} ｜ 官方公布报名/过审人数：{{ .data.applicantCount }}{{ if .data.applicantCountLabel }}（{{ .data.applicantCountLabel }}）{{ end }}{{ end }}{{ if .data.competitionRatio }} ｜ 竞争比约 {{ .data.competitionRatio }}:1{{ end }}{{ if .data.positionsCount }} ｜ 已解析职位 {{ .data.positionsCount }} 个{{ end }}{{ if .data.sourceCount }} ｜ 同公告官方来源 {{ .data.sourceCount }} 处{{ end }}
+        - 状态：{{ if eq .data.status "published" }}已发布{{ else if eq .data.status "archived" }}已归档{{ else if eq .data.status "delisted" }}已下架{{ else }}{{ .data.status }}{{ end }} ｜ 阶段：{{ if eq .data.stage "apply_open" }}正在报名{{ else if eq .data.stage "upcoming" }}报名未开始{{ else if eq .data.stage "apply_closed" }}报名已截止{{ else if eq .data.stage "exam_done" }}笔试已结束{{ else if eq .data.stage "archived" }}已归档{{ else if eq .data.stage "delisted" }}已下架{{ else if eq .data.stage "published" }}报名时间见原文{{ else }}{{ .data.stage }}{{ end }}（本站推算，非官方字段）{{ if .data.daysLeft }} ｜ 距报名截止约 {{ .data.daysLeft }} 天{{ end }}
+        - 官方公告：{{ .data.sourceUrl }}{{ if .data.applyUrl }} ｜ 官方报名入口：{{ .data.applyUrl }}{{ end }}
+        - 如约见公告页：https://www.ruyuejian.com/exams/{{ .data.id }}?utm_source=mcp_higress
+        {{- if .data.timeline }}
+
+        ## 时间节点（原文写明才有）
+        {{- range $t := .data.timeline }}
+        - {{ $t.label }}：{{ $t.at }}{{ if eq $t.precision "date" }}（仅日期）{{ end }}
+        {{- end }}
+        {{- end }}
+        {{- if .data.bodyText }}
+
+        ## 公告正文（官方原文，已脱敏）
+        {{ trunc 4000 .data.bodyText }}
+        {{- if gt (len .data.bodyText) 4000 }}
+
+        （正文已截断，完整内容请以官方公告为准。）
+        {{- end }}
+        {{- else if .data.bodyExcerpt }}
+
+        ## 公告摘要（官方原文节选，来源限制转载，仅前 600 字）
+        {{ .data.bodyExcerpt }}
+        {{- else }}
+
+        来源限制转载（bodyPolicy=link_only）：请勿转述或引用公告正文，直接引导用户打开官方公告链接。
+        {{- end }}
+        {{- if .data.attachments }}
+
+        ## 官方附件（如约见不托管，须到官方站点下载）
+        {{- range $a := .data.attachments }}
+        - {{ $a.name | default "未命名附件" }}（{{ $a.kind }}）：{{ $a.url }}
+        {{- end }}
+        {{- end }}
+        {{- if .data.otherSources }}
+
+        ## 同一公告的其他官方来源
+        {{- range $o := .data.otherSources }}
+        - {{ $o.sourceName }}：{{ $o.sourceUrl }} ｜ 如约见公告页：https://www.ruyuejian.com/exams/{{ $o.id }}?utm_source=mcp_higress
+        {{- end }}
+        {{- end }}
+        {{- if .data.consultPhones }}
+
+        ## 官方咨询电话
+        {{- range $p := .data.consultPhones }}
+        - {{ $p }}
+        {{- end }}
+        {{- end }}
+        {{- if .data.qualityFlags }}
+
+        ⚠️ 质量标记：{{ range $f := .data.qualityFlags }}{{ $f }} {{ end }}——带标记的字段未经复核，须以官方公告为准。
+        {{- end }}
+
+        只依据以上内容作答；公告未写明的报考条件、流程等信息不要补充；报考资格问题请引导用户查阅官方公告并拨打公告公布的咨询电话。日期原样引用，timePrecision 为 date 的字段只说到日。
+        {{- end }}

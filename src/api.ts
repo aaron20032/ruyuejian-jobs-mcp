@@ -113,6 +113,61 @@ export interface ListCompaniesParams {
   recruitmentType?: 'social' | 'campus' | 'intern';
 }
 
+/** camelCase shape of GET /exams/notices items (the exam API was built camelCase, unlike jobs). */
+export interface UpstreamExamNotice {
+  id: string;
+  title: string;
+  examType: string;
+  examTypeLabel: string;
+  province?: string | null;
+  city?: string | null;
+  organizer?: string | null;
+  recruitCount?: number | null;
+  sourcePostedAt?: string | null;
+  applyStartAt?: string | null;
+  applyEndAt?: string | null;
+  writtenExamAt?: string | null;
+  stage: string;
+  daysLeft?: number | null;
+  summaryShort?: string | null;
+  sourceName: string;
+  sourceUrl: string;
+  applyUrl?: string | null;
+  sourceCount?: number;
+  qualityFlags?: string[];
+  timePrecision?: Record<string, string>;
+  positionsCount?: number;
+}
+
+export interface UpstreamExamNoticeDetail extends UpstreamExamNotice {
+  status: string;
+  bodyPolicy: 'full' | 'excerpt' | 'link_only';
+  bodyText?: string | null;
+  bodyExcerpt?: string | null;
+  timeline?: Array<{ key: string; label: string; at: string | null; precision: string }>;
+  attachments?: Array<{ url: string; name?: string | null; kind: string }>;
+  eligibility?: Record<string, unknown> | null;
+  otherSources?: Array<{ id: string; sourceName: string; sourceUrl: string }>;
+  consultPhones?: string[];
+}
+
+export interface UpstreamExamList {
+  items: UpstreamExamNotice[];
+  total: number;
+  hasMore: boolean;
+  stale?: boolean;
+}
+
+export interface SearchExamNoticesParams {
+  examType?: string;
+  province?: string;
+  stage: string;
+  q?: string;
+  sort: 'deadline' | 'latest';
+  limit: number;
+  offset: number;
+}
+
 /** Per-request attribution for a shared gateway. stdio leaves it unset. */
 export interface UpstreamContext {
   /** Proxy-verified caller IP (HTTP transport only); sent upstream as the only X-Forwarded-For entry. */
@@ -129,6 +184,8 @@ export interface JobsGateway {
   getJobDetail(id: string, ctx?: UpstreamContext): Promise<UpstreamJobDetail | null>;
   listCompanies(params: ListCompaniesParams, ctx?: UpstreamContext): Promise<UpstreamCompany[]>;
   getCampusTimeline(ctx?: UpstreamContext): Promise<UpstreamCampusTimeline>;
+  searchExamNotices(params: SearchExamNoticesParams, ctx?: UpstreamContext): Promise<UpstreamExamList>;
+  getExamNotice(id: string, ctx?: UpstreamContext): Promise<UpstreamExamNoticeDetail | null>;
 }
 
 interface ApiResponse<T> {
@@ -176,6 +233,8 @@ export function withClientIp(
     getJobDetail: (id) => gateway.getJobDetail(id, ctx),
     listCompanies: (params) => gateway.listCompanies(params, ctx),
     getCampusTimeline: () => gateway.getCampusTimeline(ctx),
+    searchExamNotices: (params) => gateway.searchExamNotices(params, ctx),
+    getExamNotice: (id) => gateway.getExamNotice(id, ctx),
   };
 }
 
@@ -225,6 +284,18 @@ export class JobsApi implements JobsGateway {
     return this.request<UpstreamCampusTimeline>('jobs/campus-timeline', undefined, false, ctx);
   }
 
+  async searchExamNotices(params: SearchExamNoticesParams, ctx?: UpstreamContext) {
+    const query = new URLSearchParams({ stage: params.stage, sort: params.sort, limit: String(params.limit), offset: String(params.offset) });
+    if (params.examType) query.set('exam_type', params.examType);
+    if (params.province) query.set('province', params.province);
+    if (params.q) query.set('q', params.q);
+    return this.request<UpstreamExamList>('exams/notices', query, false, ctx);
+  }
+
+  async getExamNotice(id: string, ctx?: UpstreamContext) {
+    return this.request<UpstreamExamNoticeDetail>(`exams/notices/${encodeURIComponent(id)}`, undefined, true, ctx);
+  }
+
   private paginationQuery(params: ListJobsParams) {
     return new URLSearchParams({ limit: String(params.limit), offset: String(params.offset) });
   }
@@ -249,7 +320,7 @@ export class JobsApi implements JobsGateway {
       const response = await this.fetchImpl(url, {
         headers: {
           Accept: 'application/json',
-          'User-Agent': 'ruyuejian-jobs-mcp/0.5.0',
+          'User-Agent': 'ruyuejian-jobs-mcp/0.6.0',
           // Transport surface: a stdio caller's IP is the user's own machine, a hosted caller's is usually a
           // platform gateway. The jobs API only uses this to weigh its per-caller exposure ledger.
           'X-Ruyuejian-Mcp-Surface': currentMcpSurface().surface,
@@ -286,7 +357,9 @@ export class JobsApi implements JobsGateway {
         const retryable = response.status === 429 || response.status >= 500;
         throw new ApiError(
           retryable ? 'UPSTREAM_UNAVAILABLE' : 'UPSTREAM_REJECTED',
-          `Jobs API returned HTTP ${response.status}.`,
+          response.status === 404
+            ? 'Upstream returned HTTP 404: the endpoint is not deployed on this Ruyuejian build or the feature is switched off.'
+            : `Jobs API returned HTTP ${response.status}.`,
           retryable,
         );
       }
