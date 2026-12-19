@@ -60,7 +60,7 @@ npm pack --dry-run
 
    **鉴权失败的两个面孔**：`npm whoami --registry=https://registry.npmjs.org` 返 401 = token 过期或被吊销；此时 `npm publish` 会返 **404**（npm 把无写权限的发布请求统一伪装成 404，**不是包名问题**，别去改名）。先按第 5 步重新 `npm login`。若账号对 publish 强制 2FA，非交互环境会报 `EOTP`——改在本人终端交互式执行（会走浏览器 web auth），或带 `--otp=<码>`。
 
-7. 用 Claude Desktop 或 Cursor 的真实配置做首次安装验证，确认能列出四个工具，并完成一次搜索和详情调用。不要只以 npm 页面存在作为验收。
+7. 用 Claude Desktop 或 Cursor 的真实配置做首次安装验证，确认能列出七个工具（四个职位工具 + search_exam_notices / get_exam_notice / 2.5.0 起的 match_exam_positions），并完成一次搜索和详情调用。不要只以 npm 页面存在作为验收。
 
 ## 1b. 国内只读镜像（Gitee）
 
@@ -327,17 +327,17 @@ curl "https://registry.modelcontextprotocol.io/v0.1/servers?search=com.ruyuejian
 
 流程依据官方 Issue #2113：准备 OpenAPI 文档 → `openapi-to-mcp` 生成 YAML → 写双语 README → PR 到 `plugins/wasm-go/mcp-servers/<name>/`；审核合并后 1 天内上线，全球用户可在 mcp.higress.ai 取接入地址。产物在 `mcp/higress/mcp-ruyuejian-jobs/`（`api.json` / `mcp-server.yaml` / `README.md` / `README_ZH.md`，目录结构与 `mcp-jd-hot-words`、`mcp-bravesearch` 一致）。
 
-**与其他目录的根本差异：Higress Hub 走 REST-to-MCP**，工具由 Higress 网关直接打公开接口 `/api/jobs/*`，**不经过我方 `/api/mcp`**。后果三条：
+**与其他目录的根本差异：Higress Hub 走 REST-to-MCP**，工具由 Higress 网关直接打公开接口 `/api/jobs/*` 与 `/api/exams/notices*`，**不经过我方 `/api/mcp`**。后果三条：
 
 1. 没有我方数据契约的 envelope（`contractVersion` / `status` / `meta` / `agentInstructions`），`postedWithinDays` 这类客户端补算也不存在。来源声明、空结果语义、禁止编造、额度错误码全部写进 tool description 与 `responseTemplate` 渲染文本（收口版已逐条内置）。
 2. **默认拿不到授权渠道档**：`X-Ruyuejian-Channel*` 在 `location /api/` 被 nginx 剥离（防外部伪造），`ch=<name>.<secret>` 查询参数形式后端并不存在（只在 mcp 包内解析）。故未做下面「渠道档落地」前，Hub 出口 IP 只能按匿名档计（1000 请求 / 6000 行/日、rpm 60，匿名 IPv4 还叠 /24 聚合 9000 行/日），**整渠道共用一个桶**，放量必 429。
 3. 归因靠链接：REST 不返回 `siteUrl`，由 `responseTemplate` 拼 `https://www.ruyuejian.com/job/{id}?utm_source=mcp_higress`（`channelClassifier` 按 `utm:mcp` 前缀归「MCP」桶，零后端改动）。
 
-**日志形态判读（三条互不替代）**：`subject=ip:<Hub 出口 IP>` = Higress Hub 直连 REST；`subject=ip:172.20.0.7` = 我方托管 `/api/mcp` 共享桶；UA `ruyuejian-jobs-mcp/*` = stdio/托管 MCP 包。Hub 上线后先看 Hub 出口 IP 的 `/api/jobs/*` QPS 与 429 率，再按阶梯处置。
+**日志形态判读（三条互不替代）**：`subject=ip:<Hub 出口 IP>` = Higress Hub 直连 REST；`subject=ip:172.20.0.7` = 我方托管 `/api/mcp` 共享桶；UA `ruyuejian-jobs-mcp/*` = stdio/托管 MCP 包。Hub 上线后先看 Hub 出口 IP 的 `/api/jobs/*` 与 `/api/exams/*` QPS 与 429 率（招考走独立配额键 `exams:quota:v2:*`，日志前缀仍是 `[JobsQuota]`），再按阶梯处置。
 
 **渠道档落地方案（2026-12-05 拍板，替代「先按匿名档观察」）**：
 
-- YAML 四个工具都带 `X-Ruyuejian-Channel: {{.config.channel}}` 与 `X-Ruyuejian-Channel-Key: {{.config.channelKey}}`，`server.config` 预置 `channel: higress`、`channelKey: ""`。**密钥值不入库**——公开仓库里只留占位，真实值走 Higress 平台侧配置。
+- YAML 七个工具（4 职位 + 3 招考）都带 `X-Ruyuejian-Channel: {{.config.channel}}` 与 `X-Ruyuejian-Channel-Key: {{.config.channelKey}}`，`server.config` 预置 `channel: higress`、`channelKey: ""`。**密钥值不入库**——公开仓库里只留占位，真实值走 Higress 平台侧配置。招考三工具（`search_exam_notices` / `get_exam_notice` / `match_exam_positions`）均已写入目录的 `api.json` / `mcp-server.yaml` 与双语文档；其中 `match_exam_positions` 于 2026-12-19 补录：POST `/api/exams/match` 的条件在请求体，经 `openapi-to-mcp` v1.0.0 实测支持 POST `requestBody`（生成 `position: body` 参数 + `Content-Type: application/json`），且 Higress `pkg/mcp/server/rest_server.go` 确认 `position: body` 参数由 `json.Marshal` 组装为请求体；收口版显式保留 `default`（`scope=open`、`limit=5`、`offset=0`、`positions_limit=20`），条件参数无默认值、未传即不出现于请求体，`EMPTY_CRITERIA`（400）由 `errorResponseTemplate` 转述并提示向用户补问条件。**`/api/exams/*` 未发版前 eval:live 对其 404 只报 `exam: not_deployed`，不算失败**（Higress Hub 上的招考工具在发版前会拿到 404，属预期）。
 - 生效前置（缺任一即回落匿名档，功能与审核都不受影响）：
   1. backend `.env.prod` + 服务器 compose 分叉副本加 `JOBS_QUOTA_CHANNEL_KEYS=higress:<secret>`（≥16 位随机），重启 backend 容器；
   2. nginx 双边（仓库 `frontend/nginx.conf` 与服务器 `~/nginx.conf`）把 `location /api/` 现有的两行 `proxy_set_header X-Ruyuejian-Channel* "";` 改成**按 Hub 出口 IP 条件放行**：`geo $hub_egress { ... }` + `map` 出通道名/密钥两个变量，非 Hub 来源仍置空。这样外部伪造照旧被剥，密钥即便随公开仓库外泄也只在 Hub 出口生效；
@@ -359,7 +359,7 @@ MSYS_NO_PATHCONV=1 docker run --rm \
 
 生成物 `mcp/higress/openapi-to-mcp.generated.yaml` 保留作对照，**不随 PR 提交**：它用 `responseTemplate.prependBody` 直出原始 JSON，会把内部字段（`source: "crawler"`、`view_count`、门店级 `locations` 数组）整包喂给模型，且 `outputSchema` 会让 Higress 把原始 JSON 当 `structuredContent` 原样回传。收口版一律改成受控 `responseTemplate.body` 渲染并删掉 `outputSchema`，同时补 `errorResponseTemplate`（非 2xx 走它，否则 Hub 会把整段 429 body 丢给模型）。
 
-**改 YAML 必须过渲染校验**：模板只在运行时报错，且 `prependBody`→`body` 属结构性改动。用 Higress 同款 `github.com/higress-group/gjson_template` 对真实响应离线渲染（临时 Go 模块，yaml → 每个 tool 的 `responseTemplate.body` / `errorResponseTemplate` 逐一 Execute），断言零 PARSE/EXECUTE 错误，并覆盖空结果、429、时间线未收录三条分支（2026-12-05 首轮：4 工具 × 8 组样本全通过，611KB 原始响应渲染成 2.5KB 文本）。
+**改 YAML 必须过渲染校验**：模板只在运行时报错，且 `prependBody`→`body` 属结构性改动。用 Higress 同款 `github.com/higress-group/gjson_template` 对真实响应离线渲染（临时 Go 模块，yaml → 每个 tool 的 `responseTemplate.body` / `errorResponseTemplate` 逐一 Execute），断言零 PARSE/EXECUTE 错误，并覆盖空结果、429、时间线未收录三条分支（2026-12-05 首轮：4 工具 × 8 组样本全通过，611KB 原始响应渲染成 2.5KB 文本；2026-12-17 招考两工具补录：列表正常/空/429、详情全文/节选/link_only/下架/404 共 8 组样本全通过；2026-12-19 `match_exam_positions` 补录：正常分组/专业未解析/空结果/空分组/truncated+OCR/400 EMPTY_CRITERIA/429/渠道额度共 8 组样本全通过）。
 
 **提交前已生产实证的接口事实（勿再猜）**：
 
@@ -370,9 +370,9 @@ MSYS_NO_PATHCONV=1 docker run --rm \
 - `campus-timeline` 的 `timeline` 当前 0 行（`campus_recruit_timelines` 按 `recruit_year` 取当年，2027 届批次尚未录入），工具描述与渲染已按「暂未收录 + 回落到近期校招岗位」处理，勿当接口故障。
 - 匿名档 `jobs_quota_mode` 生产为 `enforce`（2026-11-25 起），Hub 上线后出现 429 属预期。
 
-**PR 与后续**：Fork `higress-group/higress` → 分支加目录 `plugins/wasm-go/mcp-servers/mcp-ruyuejian-jobs/`（四个文件）→ 向 `main` 发 PR。标题 `Add ruyuejian-jobs MCP server`；正文写明只读、无 API key、四个工具、数据来源与按日刷新口径、`config.channel/channelKey` 是如约见自配的渠道标识（用户无需填写）、`api.json` 为底层接口文档、`mcp-server.yaml` 由 openapi-to-mcp 生成后按官方文档做了渲染收口。**Hub 上线前不要往 `mcp/README.md` 的 Links 加地址**（与 4b 节同规矩：未生效不外露）；上线后再补一行 `Higress Hub: https://mcp.higress.ai/`。
+**PR 与后续**：Fork `higress-group/higress` → 分支加目录 `plugins/wasm-go/mcp-servers/mcp-ruyuejian-jobs/`（四个文件）→ 向 `main` 发 PR。标题 `Add ruyuejian-jobs MCP server`；正文写明只读、无 API key、七个工具（4 职位 + 3 招考：search_exam_notices / get_exam_notice / match_exam_positions）、数据来源与按日刷新口径、`config.channel/channelKey` 是如约见自配的渠道标识（用户无需填写）、`api.json` 为底层接口文档、`mcp-server.yaml` 由 openapi-to-mcp 生成后按官方文档做了渲染收口。**Hub 上线前不要往 `mcp/README.md` 的 Links 加地址**（与 4b 节同规矩：未生效不外露）；上线后再补一行 `Higress Hub: https://mcp.higress.ai/`。
 
-**上线后验收**：① 在 mcp.higress.ai 取接入地址，用真实客户端跑 `search_jobs(job_title=算法, location=上海)`，确认拿到渲染文本而非原始 JSON、链接带 `utm_source=mcp_higress`；② 跑一次空结果与一次超额度场景，确认模型转述的是「无匹配岗位 / 额度用尽可注册」而不是改用其他来源；③ 驾驶舱渠道矩阵看 `utm:mcp_higress` 落地（小样本，弱信号，量小不代表失败）。
+**上线后验收**：① 在 mcp.higress.ai 取接入地址，用真实客户端跑 `search_jobs(job_title=算法, location=上海)`，确认拿到渲染文本而非原始 JSON、链接带 `utm_source=mcp_higress`；② 跑一次空结果与一次超额度场景，确认模型转述的是「无匹配岗位 / 额度用尽可注册」而不是改用其他来源；③ 招考工具在 `/api/exams/*` 发版后再验：`search_exam_notices(province=广东)` 拿到公告与 `https://www.ruyuejian.com/exams/{id}?utm_source=mcp_higress` 链接，`get_exam_notice` 对已下架/不存在 id 返回 `NOT_FOUND` 文案而非重构内容，`match_exam_positions(education=本科)` 拿到分组、免责声明与带 `utm_source=mcp_higress` 的公告链接，不传任何条件返回 `EMPTY_CRITERIA` 文案并提示补问条件；④ 驾驶舱渠道矩阵看 `utm:mcp_higress` 落地（小样本，弱信号，量小不代表失败）。
 
 ## 4. 上线站内入口
 
@@ -414,7 +414,7 @@ MSYS_NO_PATHCONV=1 docker run --rm \
 发版后验收（只读）：
 
 1. `docker compose ps` mcp 容器 healthy（healthcheck 打容器内 `/healthz`）；`docker exec ruyuejian-mcp wget -qO- http://127.0.0.1:8080/healthz` 返回 `{"status":"ok"}`。
-2. `curl -s -X POST https://www.ruyuejian.com/api/mcp -H 'Content-Type: application/json' -H 'Accept: application/json, text/event-stream' -d '{"jsonrpc":"2.0","id":1,"method":"initialize",...}'` 返回 JSON-RPC result；再用真实 MCP 客户端 `claude mcp add --transport http ruyuejian-jobs https://www.ruyuejian.com/api/mcp` 跑 `listTools`/`search_jobs`，验 `contractVersion` 与 `src/contract.ts` 的 `CONTRACT_VERSION` 一致（本地源码当前 `2.3.0`；旧镜像返回 `1.x` 属预期，说明新镜像尚未发版），且带 `source.officialUrl` 与 `siteUrl`。**npm 发布只更新 stdio/npx 用户；远程端点必须随生产发版重建 MCP 镜像后才生效；魔搭广场另有两条独立链路（listing 元数据靠编辑保存触发检测、托管试用实例靠删除重建拉新包），见第 3b 节「工具快照与托管实例的刷新机制」。**
+2. `curl -s -X POST https://www.ruyuejian.com/api/mcp -H 'Content-Type: application/json' -H 'Accept: application/json, text/event-stream' -d '{"jsonrpc":"2.0","id":1,"method":"initialize",...}'` 返回 JSON-RPC result；再用真实 MCP 客户端 `claude mcp add --transport http ruyuejian-jobs https://www.ruyuejian.com/api/mcp` 跑 `listTools`/`search_jobs`，验 `contractVersion` 与 `src/contract.ts` 的 `CONTRACT_VERSION` 一致（本地源码当前 `2.5.0`；旧镜像返回 `1.x` 属预期，说明新镜像尚未发版），且带 `source.officialUrl` 与 `siteUrl`。**npm 发布只更新 stdio/npx 用户；远程端点必须随生产发版重建 MCP 镜像后才生效；魔搭广场另有两条独立链路（listing 元数据靠编辑保存触发检测、托管试用实例靠删除重建拉新包），见第 3b 节「工具快照与托管实例的刷新机制」。**
 3. 连续打满限流后出现 429 + `Retry-After`；若启用 Bearer，无 token 返 401。
 4. `server.json` 的 `remotes[0].url`（`https://www.ruyuejian.com/api/mcp`）与实际一致；npm/Registry 发布时回读确认远程条目生效。
 5. 站内 `/mcp` 页的接入口径已随前端改动切远程优先（含 stdio 兜底 tab）——须与 nginx location 同一次发版生效，勿在 location 未加时单独放前端页面（会宣传一个 404 端点）。`llms.txt`/`llms-full.txt` 的 MCP 段落应补远程端点口径：端点已上线，发版时核对线上文件是否已带远程 URL，未带则随该次发版补齐（此前「端点未上线前不改」的约束已解除）。
@@ -442,7 +442,7 @@ Finding relevant openings often means jumping between company career pages, filt
 
 The data is collected from public company career pages rather than third-party job-board aggregators. Results preserve the official source URL when available, official publication time and first-seen time. It is refreshed daily, not in real time; unavailable fields remain null.
 
-There are four read-only tools: search_jobs, get_job_detail, list_companies and get_campus_timeline. Empty results, partial date-window coverage and upstream failures are explicit so the agent should not fill gaps from memory.
+There are six read-only tools: search_jobs, get_job_detail, list_companies, get_campus_timeline, search_exam_notices (official government recruitment notices, 公务员 / 事业单位招考) and get_exam_notice. Empty results, partial date-window coverage and upstream failures are explicit so the agent should not fill gaps from memory.
 
 Install:
 {

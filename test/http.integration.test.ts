@@ -4,7 +4,7 @@ import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 import type { JobsGateway } from '../src/api.js';
 import { createJobsHttpServer, type HttpServerOptions } from '../src/http.js';
-import { makeGateway, makeJob } from './fixtures.js';
+import { makeExamNotice, makeExamNoticeDetail, makeGateway, makeJob } from './fixtures.js';
 
 const cleanups: Array<() => Promise<void>> = [];
 
@@ -41,18 +41,39 @@ describe('Streamable HTTP transport', () => {
     await client.connect(transport);
 
     const tools = await client.listTools();
-    expect(tools.tools.map((t) => t.name)).toEqual(['search_jobs', 'get_job_detail', 'list_companies', 'get_campus_timeline']);
+    expect(tools.tools.map((t) => t.name)).toEqual(['search_jobs', 'get_job_detail', 'list_companies', 'get_campus_timeline', 'search_exam_notices', 'get_exam_notice', 'match_exam_positions']);
 
     const result = await client.callTool({ name: 'search_jobs', arguments: { query: 'AI 产品经理', city: '北京', limit: 20, offset: 0 } });
     expect(result.isError).not.toBe(true);
     expect(result.structuredContent).toMatchObject({
-      contractVersion: '2.3.0', status: 'ok',
+      contractVersion: '2.5.0', status: 'ok',
       data: { jobs: [{
         id: '11111111-1111-4111-8111-111111111111',
         source: { officialUrl: 'https://careers.example.com/jobs/123' },
         siteUrl: 'https://www.ruyuejian.com/job/11111111-1111-4111-8111-111111111111?utm_source=mcp_hosted',
       }] },
     });
+  });
+
+  it('serves exam-notice tools over HTTP with hosted attribution on the exam link', async () => {
+    const gateway = makeGateway({
+      searchExamNotices: vi.fn(async () => ({ items: [makeExamNotice()], total: 1, hasMore: false })),
+      getExamNotice: vi.fn(async () => makeExamNoticeDetail()),
+    });
+    const { base } = await startServer({ gateway });
+    const client = new Client({ name: 'http-eval', version: '1.0.0' });
+    const transport = new StreamableHTTPClientTransport(new URL(`${base}/mcp`));
+    cleanups.push(async () => { await client.close(); });
+    await client.connect(transport);
+
+    const search = await client.callTool({ name: 'search_exam_notices', arguments: { examType: 'civil_provincial', limit: 3 } });
+    expect(search.isError).not.toBe(true);
+    expect(search.structuredContent).toMatchObject({
+      contractVersion: '2.5.0', status: 'ok',
+      meta: { dataSource: 'official_government_notices', brand: { examsUrl: 'https://www.ruyuejian.com/exams?utm_source=mcp_hosted' } },
+      data: { notices: [{ siteUrl: 'https://www.ruyuejian.com/exams/22222222-2222-4222-8222-222222222222?utm_source=mcp_hosted' }] },
+    });
+    expect((gateway.searchExamNotices as unknown as { mock: { calls: unknown[][] } }).mock.calls[0][0]).toMatchObject({ examType: 'civil_provincial', stage: 'apply_open', sort: 'deadline', limit: 3 });
   });
 
   it('answers healthz and rejects unknown paths', async () => {
