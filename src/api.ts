@@ -49,6 +49,10 @@ export interface UpstreamJobDetail extends UpstreamJob {
   /** Added by the detail endpoint after 2026-12; absent on older builds. */
   recruitmentType?: string | null;
   sourcePostedAt?: string | null;
+  /** Detail-only sections stated by the official page; absent on older builds. */
+  responsibilities?: string | null;
+  requirements?: string | null;
+  major_requirements?: string | null;
 }
 
 export interface UpstreamCompany {
@@ -126,7 +130,9 @@ export interface UpstreamExamNotice {
   sourcePostedAt?: string | null;
   applyStartAt?: string | null;
   applyEndAt?: string | null;
+  admitCardAt?: string | null;
   writtenExamAt?: string | null;
+  interviewAt?: string | null;
   stage: string;
   daysLeft?: number | null;
   summaryShort?: string | null;
@@ -137,6 +143,12 @@ export interface UpstreamExamNotice {
   qualityFlags?: string[];
   timePrecision?: Record<string, string>;
   positionsCount?: number;
+  noticeKind?: string | null;
+  campaignId?: string | null;
+  campaignStage?: string | null;
+  applicantCount?: number | null;
+  applicantCountLabel?: string | null;
+  competitionRatio?: number | null;
 }
 
 export interface UpstreamExamNoticeDetail extends UpstreamExamNotice {
@@ -149,6 +161,21 @@ export interface UpstreamExamNoticeDetail extends UpstreamExamNotice {
   eligibility?: Record<string, unknown> | null;
   otherSources?: Array<{ id: string; sourceName: string; sourceUrl: string }>;
   consultPhones?: string[];
+  interviewList?: Array<{ department?: string | null; positionName?: string | null; headcount?: number | null; interviewCount?: number | null; interviewTime?: string | null }>;
+  interviewSummary?: { positions: number; headcount: number; candidates: number } | null;
+  relatedNotice?: { id: string; title: string; sourceUrl: string | null; recruitCount: number | null; applyEndAt: string | null; writtenExamAt: string | null } | null;
+  referencedNotices?: Array<{ id: string; title: string; sourceUrl: string | null; sitePath?: string | null; province?: string | null; examTypeLabel?: string | null; sourceName: string; sourcePostedAt: string | null }>;
+  campaign?: {
+    id: string;
+    title: string;
+    status: string;
+    examType: string | null;
+    province: string | null;
+    entries: Array<{ id: string; title: string; stage: string; stageLabel: string; noticeKind?: string | null; sourceName?: string | null; sourceUrl: string | null; sitePath?: string | null; postedAt: string | null; isSelf: boolean }>;
+    missingStages: Array<{ stage: string; stageLabel: string }>;
+  } | null;
+  contentUpdatedAt?: string | null;
+  lastSeenAt?: string | null;
 }
 
 export interface UpstreamExamList {
@@ -161,11 +188,95 @@ export interface UpstreamExamList {
 export interface SearchExamNoticesParams {
   examType?: string;
   province?: string;
+  city?: string;
   stage: string;
   q?: string;
-  sort: 'deadline' | 'latest';
+  sort: 'deadline' | 'latest' | 'relevance';
   limit: number;
   offset: number;
+}
+
+export interface MatchExamPositionsParams {
+  education?: string;
+  major?: string;
+  politicalStatus?: string;
+  grassrootsYears?: number;
+  householdProvince?: string;
+  scope: 'open' | 'all';
+  limit: number;
+  offset: number;
+  positionsLimit: number;
+}
+
+export interface UpstreamMatchDimension {
+  dim: string;
+  label: string;
+  verdict: 'ok' | 'no' | 'review';
+  requirement: string | null;
+  note: string;
+}
+
+export interface UpstreamMatchedPosition {
+  id: string;
+  positionCode: string | null;
+  department: string | null;
+  positionName: string | null;
+  region: string | null;
+  headcount: number | null;
+  education: string | null;
+  major: string | null;
+  politicalStatus: string | null;
+  grassrootsYears: string | null;
+  otherRequirements: string | null;
+  consultPhone: string | null;
+  ocrLowConfidence: boolean;
+  verdict: 'ok' | 'no' | 'review';
+  verdictLabel: string;
+  dims: UpstreamMatchDimension[];
+}
+
+export interface UpstreamMatchGroup {
+  notice: {
+    id: string;
+    title: string;
+    examTypeLabel: string;
+    province: string | null;
+    city: string | null;
+    stage: string;
+    applyEndAt: string | null;
+    applyStartAt: string | null;
+    writtenExamAt: string | null;
+    daysLeft: number | null;
+    sourceName: string;
+    sourceUrl: string;
+    sitePath: string;
+    consultPhones: string[];
+    organizer: string | null;
+  };
+  counts: { total: number; ok: number; review: number; no: number };
+  positions: UpstreamMatchedPosition[];
+  positionsTotal: number;
+  positionsHasMore: boolean;
+}
+
+export interface UpstreamMatchResult {
+  summary: {
+    okPositions: number;
+    reviewPositions: number;
+    noticesWithOk: number;
+    noticesScanned: number;
+    positionsScanned: number;
+    truncated: boolean;
+    scope: 'open' | 'all';
+    major: { code: string; name: string; catalog: string; year: number; level: string; discipline: { code: string; name: string } | null; category: { code: string; name: string } | null } | null;
+    majorInput: string | null;
+    majorSuggestions: string[];
+    disclaimer: string;
+  };
+  groups: UpstreamMatchGroup[];
+  total: number;
+  hasMore: boolean;
+  generatedAt: string;
 }
 
 /** Per-request attribution for a shared gateway. stdio leaves it unset. */
@@ -186,6 +297,7 @@ export interface JobsGateway {
   getCampusTimeline(ctx?: UpstreamContext): Promise<UpstreamCampusTimeline>;
   searchExamNotices(params: SearchExamNoticesParams, ctx?: UpstreamContext): Promise<UpstreamExamList>;
   getExamNotice(id: string, ctx?: UpstreamContext): Promise<UpstreamExamNoticeDetail | null>;
+  matchExamPositions(params: MatchExamPositionsParams, ctx?: UpstreamContext): Promise<UpstreamMatchResult>;
 }
 
 interface ApiResponse<T> {
@@ -235,6 +347,7 @@ export function withClientIp(
     getCampusTimeline: () => gateway.getCampusTimeline(ctx),
     searchExamNotices: (params) => gateway.searchExamNotices(params, ctx),
     getExamNotice: (id) => gateway.getExamNotice(id, ctx),
+    matchExamPositions: (params) => gateway.matchExamPositions(params, ctx),
   };
 }
 
@@ -288,12 +401,28 @@ export class JobsApi implements JobsGateway {
     const query = new URLSearchParams({ stage: params.stage, sort: params.sort, limit: String(params.limit), offset: String(params.offset) });
     if (params.examType) query.set('exam_type', params.examType);
     if (params.province) query.set('province', params.province);
+    if (params.city) query.set('city', params.city);
     if (params.q) query.set('q', params.q);
     return this.request<UpstreamExamList>('exams/notices', query, false, ctx);
   }
 
   async getExamNotice(id: string, ctx?: UpstreamContext) {
     return this.request<UpstreamExamNoticeDetail>(`exams/notices/${encodeURIComponent(id)}`, undefined, true, ctx);
+  }
+
+  async matchExamPositions(params: MatchExamPositionsParams, ctx?: UpstreamContext) {
+    const body = {
+      education: params.education,
+      major: params.major,
+      politicalStatus: params.politicalStatus,
+      grassrootsYears: params.grassrootsYears,
+      householdProvince: params.householdProvince,
+      scope: params.scope,
+      limit: params.limit,
+      offset: params.offset,
+      positions_limit: params.positionsLimit,
+    };
+    return this.request<UpstreamMatchResult>('exams/match', undefined, false, ctx, { method: 'POST', body });
   }
 
   private paginationQuery(params: ListJobsParams) {
@@ -310,7 +439,13 @@ export class JobsApi implements JobsGateway {
     this.requestTimes.push(now);
   }
 
-  private async request<T>(path: string, query?: URLSearchParams, allowNotFound = false, ctx?: UpstreamContext): Promise<T> {
+  private async request<T>(
+    path: string,
+    query?: URLSearchParams,
+    allowNotFound = false,
+    ctx?: UpstreamContext,
+    init?: { method: 'POST'; body: unknown },
+  ): Promise<T> {
     this.acquire();
     const url = new URL(path, this.baseUrl);
     if (query) url.search = query.toString();
@@ -318,9 +453,11 @@ export class JobsApi implements JobsGateway {
     const timeout = setTimeout(() => controller.abort(), 10_000);
     try {
       const response = await this.fetchImpl(url, {
+        method: init?.method ?? 'GET',
         headers: {
           Accept: 'application/json',
           'User-Agent': 'ruyuejian-jobs-mcp/0.6.0',
+          ...(init ? { 'Content-Type': 'application/json' } : {}),
           // Transport surface: a stdio caller's IP is the user's own machine, a hosted caller's is usually a
           // platform gateway. The jobs API only uses this to weigh its per-caller exposure ledger.
           'X-Ruyuejian-Mcp-Surface': currentMcpSurface().surface,
@@ -331,6 +468,7 @@ export class JobsApi implements JobsGateway {
             ? { 'X-Ruyuejian-Channel': ctx.channel.name, 'X-Ruyuejian-Channel-Key': ctx.channel.secret }
             : {}),
         },
+        ...(init ? { body: JSON.stringify(init.body) } : {}),
         signal: controller.signal,
       });
       if (allowNotFound && response.status === 404) return null as T;
@@ -353,6 +491,9 @@ export class JobsApi implements JobsGateway {
         // cannot sign in, and retryable copy would invite a hammering loop.
         if (upstream.code === 'JOBS_CHANNEL_QUOTA_EXCEEDED') {
           throw new ApiError('UPSTREAM_REJECTED', upstream.message ?? 'The channel allowance is exhausted for today.', false);
+        }
+        if (upstream.code === 'EMPTY_CRITERIA') {
+          throw new ApiError('EMPTY_CRITERIA', upstream.message ?? 'At least one matching criterion is required.', false);
         }
         const retryable = response.status === 429 || response.status >= 500;
         throw new ApiError(

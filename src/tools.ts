@@ -1,4 +1,4 @@
-import { ApiError, JobsGateway, UpstreamExamNotice, UpstreamExamNoticeDetail, UpstreamJob, UpstreamJobDetail } from './api.js';
+import { ApiError, JobsGateway, UpstreamExamNotice, UpstreamExamNoticeDetail, UpstreamJob, UpstreamJobDetail, UpstreamMatchedPosition } from './api.js';
 import {
   BASE_AGENT_INSTRUCTIONS,
   BRAND_ATTRIBUTION,
@@ -14,10 +14,18 @@ import {
   ToolEnvelope,
   brandExamsUrl,
   brandJobsUrl,
+  brandMatchUrl,
   brandSiteUrl,
   mcpUtmSource,
 } from './contract.js';
-import { ExamNoticeIdInput, JobIdInput, ListCompaniesInput, SearchExamNoticesInput, SearchJobsInput } from './schemas.js';
+import {
+  ExamNoticeIdInput,
+  JobIdInput,
+  ListCompaniesInput,
+  MatchExamPositionsInput,
+  SearchExamNoticesInput,
+  SearchJobsInput,
+} from './schemas.js';
 
 interface Source {
   officialUrl: string | null;
@@ -50,6 +58,9 @@ interface JobDetail extends Job {
   description: string;
   salaryMin: number | null;
   salaryMax: number | null;
+  responsibilities: string | null;
+  requirements: string | null;
+  majorRequirements: string | null;
 }
 
 interface CompaniesData {
@@ -217,7 +228,7 @@ function meta(now: Date, kind: 'jobs' | 'exam' = 'jobs') {
       nameEn: BRAND_NAME_EN,
       siteUrl: brandSiteUrl(),
       jobsUrl: brandJobsUrl(),
-      ...(exam ? { examsUrl: brandExamsUrl() } : {}),
+      ...(exam ? { examsUrl: brandExamsUrl(), matchUrl: brandMatchUrl() } : {}),
       attribution: BRAND_ATTRIBUTION,
     },
   };
@@ -378,6 +389,9 @@ export async function getJobDetail(
       description: job.description ?? '',
       salaryMin: job.salaryMin ?? null,
       salaryMax: job.salaryMax ?? null,
+      responsibilities: typeof job.responsibilities === 'string' && job.responsibilities ? job.responsibilities : null,
+      requirements: typeof job.requirements === 'string' && job.requirements ? job.requirements : null,
+      majorRequirements: typeof job.major_requirements === 'string' && job.major_requirements ? job.major_requirements : null,
       source: mapSource(job),
     },
   };
@@ -385,9 +399,12 @@ export async function getJobDetail(
     data.job.source.publishedAt === null ? 'official publication time' : null,
     data.job.recruitmentType === null ? 'recruitment type' : null,
   ].filter((value): value is string => value !== null);
-  const extra = missing.length
-    ? [`This detail response does not carry ${missing.join(' and ')} (null or absent). Null is not evidence of a missing value; preserve and merge metadata from the search_jobs record with the same id.`]
-    : [];
+  const extra = [
+    ...(missing.length
+      ? [`This detail response does not carry ${missing.join(' and ')} (null or absent). Null is not evidence of a missing value; preserve and merge metadata from the search_jobs record with the same id.`]
+      : []),
+    'responsibilities, requirements and majorRequirements are verbatim official-page sections; null means the page does not publish that section, not that no requirement applies. Never infer requirements the page does not state.',
+  ];
   return {
     contractVersion: CONTRACT_VERSION,
     status: 'ok' as const,
@@ -542,7 +559,11 @@ export async function executeTool<T>(
       ? ['The anonymous daily allowance is exhausted. Tell the user in their language, share the link in error.registerUrl to sign in for a higher allowance, and do not retry this call today.']
       : apiError.code === 'ACCESS_DENIED'
         ? ['This caller is blocked for policy reasons. Say it is not a temporary outage and do not retry.']
-        : ['Report the tool failure honestly. Do not substitute remembered or fabricated job data.'];
+        : apiError.code === 'EMPTY_CRITERIA'
+          ? ['At least one matching criterion (education, major, politicalStatus, grassrootsYears or householdProvince) must be supplied. Ask the user for one; do not guess criteria.']
+          : [kind === 'exam'
+            ? 'Report the tool failure honestly. Do not substitute remembered or fabricated notice data.'
+            : 'Report the tool failure honestly. Do not substitute remembered or fabricated job data.'];
     return {
       contractVersion: CONTRACT_VERSION,
       status: 'error',
@@ -559,7 +580,7 @@ export async function executeTool<T>(
   }
 }
 
-// ---- 招考公告（exam notices，契约 2.4.0）----
+// ---- 招考公告（exam notices，契约 2.5.0）----
 
 const EXAM_TYPES = new Set(['civil_national', 'civil_provincial', 'public_institution', 'teacher', 'medical', 'sanzhi', 'xuandiao', 'military_civilian', 'other']);
 const EXAM_STAGES = new Set(['published', 'upcoming', 'apply_open', 'apply_closed', 'exam_done', 'archived', 'delisted']);
@@ -577,7 +598,9 @@ interface ExamNotice {
   sourcePostedAt: string | null;
   applyStartAt: string | null;
   applyEndAt: string | null;
+  admitCardAt: string | null;
   writtenExamAt: string | null;
+  interviewAt: string | null;
   stage: string;
   daysLeft: number | null;
   summaryShort: string | null;
@@ -588,6 +611,12 @@ interface ExamNotice {
   positionsCount: number;
   timePrecision: Record<string, string>;
   qualityFlags: string[];
+  noticeKind: string | null;
+  campaignId: string | null;
+  campaignStage: string | null;
+  applicantCount: number | null;
+  applicantCountLabel: string | null;
+  competitionRatio: number | null;
 }
 
 interface ExamNoticeDetail extends ExamNotice {
@@ -600,14 +629,30 @@ interface ExamNoticeDetail extends ExamNotice {
   eligibility: Record<string, unknown> | null;
   otherSources: Array<{ id: string; sourceName: string; sourceUrl: string; siteUrl?: string }>;
   consultPhones: string[];
+  interviewList: Array<{ department: string | null; positionName: string | null; headcount: number | null; interviewCount: number | null; interviewTime: string | null }>;
+  interviewSummary: { positions: number; headcount: number; candidates: number } | null;
+  relatedNotice: { id: string; title: string; sourceUrl: string | null; recruitCount: number | null; applyEndAt: string | null; writtenExamAt: string | null } | null;
+  referencedNotices: Array<{ id: string; title: string; sourceUrl: string | null; siteUrl?: string; province: string | null; examTypeLabel: string | null; sourceName: string; sourcePostedAt: string | null }>;
+  campaign: {
+    id: string;
+    title: string;
+    status: string;
+    examType: string | null;
+    province: string | null;
+    entries: Array<{ id: string; title: string; stage: string; stageLabel: string; noticeKind: string | null; sourceName: string | null; sourceUrl: string | null; siteUrl?: string; postedAt: string | null; isSelf: boolean }>;
+    missingStages: Array<{ stage: string; stageLabel: string }>;
+  } | null;
+  contentUpdatedAt: string | null;
+  lastSeenAt: string | null;
 }
 
 interface ExamSearchData {
   query: {
     examTypeApplied: string | null;
     province: string | null;
+    city: string | null;
     stageApplied: string;
-    sortApplied: 'deadline' | 'latest';
+    sortApplied: 'deadline' | 'latest' | 'relevance';
     q: string | null;
   };
   notices: ExamNotice[];
@@ -642,7 +687,9 @@ function mapExamNotice(n: UpstreamExamNotice): ExamNotice {
     sourcePostedAt: isoOrNull(n.sourcePostedAt),
     applyStartAt: isoOrNull(n.applyStartAt),
     applyEndAt: isoOrNull(n.applyEndAt),
+    admitCardAt: isoOrNull(n.admitCardAt),
     writtenExamAt: isoOrNull(n.writtenExamAt),
+    interviewAt: isoOrNull(n.interviewAt),
     stage: EXAM_STAGES.has(n.stage) ? n.stage : 'published',
     daysLeft: countOrNull(n.daysLeft),
     summaryShort: typeof n.summaryShort === 'string' ? n.summaryShort : null,
@@ -653,12 +700,18 @@ function mapExamNotice(n: UpstreamExamNotice): ExamNotice {
     positionsCount: countOrNull(n.positionsCount) ?? 0,
     timePrecision: n.timePrecision && typeof n.timePrecision === 'object' ? n.timePrecision : {},
     qualityFlags: Array.isArray(n.qualityFlags) ? n.qualityFlags.filter((f): f is string => typeof f === 'string') : [],
+    noticeKind: typeof n.noticeKind === 'string' ? n.noticeKind : null,
+    campaignId: typeof n.campaignId === 'string' ? n.campaignId : null,
+    campaignStage: typeof n.campaignStage === 'string' ? n.campaignStage : null,
+    applicantCount: countOrNull(n.applicantCount),
+    applicantCountLabel: typeof n.applicantCountLabel === 'string' ? n.applicantCountLabel : null,
+    competitionRatio: countOrNull(n.competitionRatio),
   };
 }
 
 const EXAM_AGENT_RULES = [
-  'These are official government recruitment notices (公务员 / 事业单位招考). For every notice cite source.officialUrl and the Ruyuejian siteUrl, and quote applyEndAt / writtenExamAt exactly as returned; never convert, round or infer dates. When timePrecision for a field is "date", only the day is official — do not state a time of day.',
-  'stage and daysLeft are derived by Ruyuejian, not official fields; present them as such and tell the user to confirm on the official page. Do not give application or eligibility advice, and do not state conditions the notice text does not contain; for eligibility questions point to the official notice and its consultation phones.',
+  'These are official government recruitment notices (公务员 / 事业单位招考). For every notice cite source.officialUrl and the Ruyuejian siteUrl, and quote applyEndAt / writtenExamAt / admitCardAt / interviewAt exactly as returned; never convert, round or infer dates. When timePrecision for a field is "date", only the day is official — do not state a time of day.',
+  'stage, daysLeft, noticeKind, campaignId, campaignStage and competitionRatio are derived by Ruyuejian, not official fields; present them as such and tell the user to confirm on the official page. applicantCount and applicantCountLabel are shown ONLY when the notice itself publishes them; never estimate applicants or competition. Do not give application or eligibility advice, and do not state conditions the notice text does not contain; for eligibility questions point to the official notice and its consultation phones.',
 ];
 
 function examInstructions(extra: string[] = []): string[] {
@@ -672,15 +725,20 @@ export async function searchExamNotices(
 ): Promise<ToolEnvelope<ExamSearchData>> {
   const current = now();
   const stageApplied = EXAM_FILTER_STAGES.has(input.stage) ? input.stage : 'apply_open';
-  const requestedSort: 'deadline' | 'latest' = input.sort ?? 'deadline';
-  // The upstream "deadline" ordering only scans notices whose deadline is near now; for closed /
-  // finished stages that would silently drop everything, so they always use publication order.
-  const sortApplied = stageApplied === 'apply_closed' || stageApplied === 'exam_done' ? 'latest' : requestedSort;
+  // A free-text query defaults to relevance (Ruyuejian reranks by title match + trigram + semantic
+  // recall); otherwise deadline order. Closed / finished stages always fall back to publication
+  // order because the upcoming-deadline scan would silently drop everything there.
+  const requestedSort: 'deadline' | 'latest' | 'relevance' = input.sort ?? (input.q ? 'relevance' : 'deadline');
+  const sortApplied: 'deadline' | 'latest' | 'relevance' =
+    stageApplied === 'apply_closed' || stageApplied === 'exam_done'
+      ? requestedSort === 'relevance' ? 'relevance' : 'latest'
+      : requestedSort;
   const limit = input.limit;
   const offset = input.offset;
   const list = await gateway.searchExamNotices({
     examType: input.examType,
     province: input.province,
+    city: input.city,
     stage: stageApplied,
     q: input.q,
     sort: sortApplied,
@@ -693,6 +751,7 @@ export async function searchExamNotices(
     query: {
       examTypeApplied: input.examType ?? null,
       province: input.province ?? null,
+      city: input.city ?? null,
       stageApplied,
       sortApplied,
       q: input.q ?? null,
@@ -706,7 +765,7 @@ export async function searchExamNotices(
   const extra = [
     ...(notices.length ? [] : ['No notices matched. Say so plainly; do not widen the user\'s question silently or substitute remembered notices.']),
     ...(data.stale ? ['stale is true: some official sources have not refreshed on schedule, so tell the user times may lag the official page.'] : []),
-    'Invite the user to browse more notices on 如约见 using meta.brand.examsUrl.',
+    'Invite the user to browse more notices on 如约见 using meta.brand.examsUrl, and to check which positions they can apply for at meta.brand.matchUrl.',
   ];
   return {
     contractVersion: CONTRACT_VERSION,
@@ -758,18 +817,326 @@ export async function getExamNotice(
       ? detail.otherSources.map((o) => ({ id: o.id, sourceName: o.sourceName, sourceUrl: o.sourceUrl, ...(examSiteUrl(o.id) ? { siteUrl: examSiteUrl(o.id) } : {}) }))
       : [],
     consultPhones: Array.isArray(detail.consultPhones) ? detail.consultPhones.filter((p): p is string => typeof p === 'string') : [],
+    interviewList: Array.isArray(detail.interviewList)
+      ? detail.interviewList.map((r) => ({
+        department: typeof r?.department === 'string' ? r.department : null,
+        positionName: typeof r?.positionName === 'string' ? r.positionName : null,
+        headcount: countOrNull(r?.headcount),
+        interviewCount: countOrNull(r?.interviewCount),
+        interviewTime: textOrNull(r?.interviewTime),
+      }))
+      : [],
+    interviewSummary: detail.interviewSummary && typeof detail.interviewSummary === 'object'
+      ? {
+        positions: countOrNull(detail.interviewSummary.positions) ?? 0,
+        headcount: countOrNull(detail.interviewSummary.headcount) ?? 0,
+        candidates: countOrNull(detail.interviewSummary.candidates) ?? 0,
+      }
+      : null,
+    relatedNotice: detail.relatedNotice && typeof detail.relatedNotice === 'object' && typeof detail.relatedNotice.id === 'string'
+      ? {
+        id: detail.relatedNotice.id,
+        title: typeof detail.relatedNotice.title === 'string' ? detail.relatedNotice.title : '',
+        sourceUrl: officialUrl(detail.relatedNotice.sourceUrl),
+        recruitCount: countOrNull(detail.relatedNotice.recruitCount),
+        applyEndAt: isoOrNull(detail.relatedNotice.applyEndAt),
+        writtenExamAt: isoOrNull(detail.relatedNotice.writtenExamAt),
+      }
+      : null,
+    referencedNotices: Array.isArray(detail.referencedNotices)
+      ? detail.referencedNotices
+        .filter((n) => n && typeof n.id === 'string' && typeof n.title === 'string')
+        .map((n) => ({
+          id: n.id,
+          title: n.title,
+          sourceUrl: officialUrl(n.sourceUrl),
+          ...(examSiteUrl(n.id) ? { siteUrl: examSiteUrl(n.id) } : {}),
+          province: typeof n.province === 'string' ? n.province : null,
+          examTypeLabel: typeof n.examTypeLabel === 'string' ? n.examTypeLabel : null,
+          sourceName: typeof n.sourceName === 'string' ? n.sourceName : '',
+          sourcePostedAt: isoOrNull(n.sourcePostedAt),
+        }))
+      : [],
+    campaign: detail.campaign && typeof detail.campaign === 'object' && typeof detail.campaign.id === 'string'
+      ? {
+        id: detail.campaign.id,
+        title: typeof detail.campaign.title === 'string' ? detail.campaign.title : '',
+        status: typeof detail.campaign.status === 'string' ? detail.campaign.status : '',
+        examType: typeof detail.campaign.examType === 'string' ? detail.campaign.examType : null,
+        province: typeof detail.campaign.province === 'string' ? detail.campaign.province : null,
+        entries: Array.isArray(detail.campaign.entries)
+          ? detail.campaign.entries
+            .filter((e) => e && typeof e.id === 'string')
+            .map((e) => ({
+              id: e.id,
+              title: typeof e.title === 'string' ? e.title : '',
+              stage: typeof e.stage === 'string' ? e.stage : 'other',
+              stageLabel: typeof e.stageLabel === 'string' ? e.stageLabel : '',
+              noticeKind: typeof e.noticeKind === 'string' ? e.noticeKind : null,
+              sourceName: typeof e.sourceName === 'string' ? e.sourceName : null,
+              sourceUrl: officialUrl(e.sourceUrl),
+              ...(examSiteUrl(e.id) ? { siteUrl: examSiteUrl(e.id) } : {}),
+              postedAt: isoOrNull(e.postedAt),
+              isSelf: Boolean(e.isSelf),
+            }))
+          : [],
+        missingStages: Array.isArray(detail.campaign.missingStages)
+          ? detail.campaign.missingStages
+            .filter((s) => s && typeof s.stage === 'string')
+            .map((s) => ({ stage: s.stage, stageLabel: typeof s.stageLabel === 'string' ? s.stageLabel : '' }))
+          : [],
+      }
+      : null,
+    contentUpdatedAt: isoOrNull(detail.contentUpdatedAt),
+    lastSeenAt: isoOrNull(detail.lastSeenAt),
   };
   const extra = [
     ...(notice.status === 'delisted' ? ['The notice was delisted: only the title and source remain. Tell the user and do not describe its former content.'] : []),
     ...(notice.bodyPolicy === 'link_only' ? ['The source allows a link only (bodyPolicy link_only): do not paraphrase or quote the notice body; share source.officialUrl.'] : []),
     ...(notice.qualityFlags.length ? [`qualityFlags ${notice.qualityFlags.join(', ')}: flagged fields are not verified; tell the user to rely on the official page for them.`] : []),
     'Quote the timeline dates exactly as returned and keep null dates null; eligibility is aggregated from the position table and is not an official eligibility statement.',
+    ...(notice.interviewList.length ? ['interviewList/interviewSummary come from the notice\'s published interview list; quote names, counts and times as returned.'] : []),
+    ...(notice.relatedNotice ? ['relatedNotice is a conservatively matched earlier announcement of the same cycle, not a relation stated by this notice; present it as related, never as official.'] : []),
+    ...(notice.referencedNotices.length ? ['referencedNotices are other Ruyuejian notices whose full title appears verbatim in this notice body; link them via siteUrl and cite sourceUrl when present.'] : []),
+    ...(notice.campaign ? ['campaign is the Ruyuejian topical timeline for this notice series; missingStages were not collected yet — say so and never fill them from memory.'] : []),
   ];
   return {
     contractVersion: CONTRACT_VERSION,
     status: 'ok',
     data: { notice },
     meta: meta(current, 'exam'),
+    agentInstructions: examInstructions(extra),
+  };
+}
+
+// ---- 招考匹配（「我能报吗」，契约 2.5.0）----
+
+type MatchVerdict = 'ok' | 'no' | 'review';
+
+interface MatchDimension {
+  dim: string;
+  label: string;
+  verdict: MatchVerdict;
+  requirement: string | null;
+  note: string;
+}
+
+interface MatchedPosition {
+  id: string;
+  positionCode: string | null;
+  department: string | null;
+  positionName: string | null;
+  region: string | null;
+  headcount: number | null;
+  education: string | null;
+  major: string | null;
+  politicalStatus: string | null;
+  grassrootsYears: string | null;
+  otherRequirements: string | null;
+  consultPhone: string | null;
+  ocrLowConfidence: boolean;
+  verdict: MatchVerdict;
+  verdictLabel: string;
+  dims: MatchDimension[];
+}
+
+interface MatchData {
+  summary: {
+    okPositions: number;
+    reviewPositions: number;
+    noticesWithOk: number;
+    noticesScanned: number;
+    positionsScanned: number;
+    truncated: boolean;
+    scope: 'open' | 'all';
+    majorInput: string | null;
+    major: {
+      code: string;
+      name: string;
+      catalog: string;
+      year: number;
+      level: string;
+      discipline: { code: string; name: string } | null;
+      category: { code: string; name: string } | null;
+    } | null;
+    majorSuggestions: string[];
+    disclaimer: string;
+  };
+  groups: Array<{
+    notice: {
+      id: string;
+      title: string;
+      examTypeLabel: string;
+      province: string | null;
+      city: string | null;
+      stage: string;
+      applyStartAt: string | null;
+      applyEndAt: string | null;
+      writtenExamAt: string | null;
+      daysLeft: number | null;
+      organizer: string | null;
+      source: { officialUrl: string | null; sourceName: string };
+      siteUrl?: string;
+      consultPhones: string[];
+    };
+    counts: { total: number; ok: number; review: number; no: number };
+    positions: MatchedPosition[];
+    positionsTotal: number;
+    positionsHasMore: boolean;
+  }>;
+  total: number;
+  hasMore: boolean;
+  generatedAt: string;
+}
+
+const MATCH_FALLBACK_DISCLAIMER = '按职位表字面条件初筛，不构成报考建议；「需核对」与「可报」均以公告原文和招录机关答复为准。';
+
+function verdictOf(value: unknown): MatchVerdict {
+  return value === 'ok' || value === 'no' || value === 'review' ? value : 'review';
+}
+
+function textOrNull(value: unknown): string | null {
+  return typeof value === 'string' && value ? value : null;
+}
+
+function mapMatchedPosition(p: UpstreamMatchedPosition): MatchedPosition {
+  return {
+    id: p.id,
+    positionCode: textOrNull(p.positionCode),
+    department: textOrNull(p.department),
+    positionName: textOrNull(p.positionName),
+    region: textOrNull(p.region),
+    headcount: countOrNull(p.headcount),
+    education: textOrNull(p.education),
+    major: textOrNull(p.major),
+    politicalStatus: textOrNull(p.politicalStatus),
+    grassrootsYears: textOrNull(p.grassrootsYears),
+    otherRequirements: textOrNull(p.otherRequirements),
+    consultPhone: textOrNull(p.consultPhone),
+    ocrLowConfidence: Boolean(p.ocrLowConfidence),
+    verdict: verdictOf(p.verdict),
+    verdictLabel: typeof p.verdictLabel === 'string' && p.verdictLabel ? p.verdictLabel : ({ ok: '可报', no: '不可报', review: '需核对' } as const)[verdictOf(p.verdict)],
+    dims: Array.isArray(p.dims)
+      ? p.dims.map((d) => ({
+        dim: typeof d?.dim === 'string' ? d.dim : '',
+        label: typeof d?.label === 'string' ? d.label : '',
+        verdict: verdictOf(d?.verdict),
+        requirement: textOrNull(d?.requirement),
+        note: typeof d?.note === 'string' ? d.note : '',
+      }))
+      : [],
+  };
+}
+
+export async function matchExamPositions(
+  input: MatchExamPositionsInput,
+  gateway: JobsGateway,
+  now: () => Date = () => new Date(),
+): Promise<ToolEnvelope<MatchData>> {
+  const current = now();
+  if (
+    !input.education && !input.major && !input.politicalStatus
+    && input.grassrootsYears === undefined && !input.householdProvince
+  ) {
+    throw new ApiError('EMPTY_CRITERIA', 'At least one matching criterion (education, major, politicalStatus, grassrootsYears or householdProvince) is required.', false);
+  }
+  const result = await gateway.matchExamPositions({
+    education: input.education,
+    major: input.major,
+    politicalStatus: input.politicalStatus,
+    grassrootsYears: input.grassrootsYears,
+    householdProvince: input.householdProvince,
+    scope: input.scope,
+    limit: input.limit,
+    offset: input.offset,
+    positionsLimit: input.positionsLimit,
+  });
+  const groups = (Array.isArray(result.groups) ? result.groups : []).map((g) => {
+    const siteUrl = examSiteUrl(g.notice?.id);
+    return {
+      notice: {
+        id: typeof g.notice?.id === 'string' ? g.notice.id : '',
+        title: typeof g.notice?.title === 'string' ? g.notice.title : '',
+        examTypeLabel: typeof g.notice?.examTypeLabel === 'string' ? g.notice.examTypeLabel : '',
+        province: textOrNull(g.notice?.province),
+        city: textOrNull(g.notice?.city),
+        stage: typeof g.notice?.stage === 'string' ? g.notice.stage : 'published',
+        applyStartAt: isoOrNull(g.notice?.applyStartAt),
+        applyEndAt: isoOrNull(g.notice?.applyEndAt),
+        writtenExamAt: isoOrNull(g.notice?.writtenExamAt),
+        daysLeft: countOrNull(g.notice?.daysLeft),
+        organizer: textOrNull(g.notice?.organizer),
+        source: { officialUrl: officialUrl(g.notice?.sourceUrl), sourceName: typeof g.notice?.sourceName === 'string' ? g.notice.sourceName : '' },
+        ...(siteUrl ? { siteUrl } : {}),
+        consultPhones: Array.isArray(g.notice?.consultPhones) ? g.notice.consultPhones.filter((p): p is string => typeof p === 'string') : [],
+      },
+      counts: {
+        total: countOrNull(g.counts?.total) ?? 0,
+        ok: countOrNull(g.counts?.ok) ?? 0,
+        review: countOrNull(g.counts?.review) ?? 0,
+        no: countOrNull(g.counts?.no) ?? 0,
+      },
+      positions: (Array.isArray(g.positions) ? g.positions : []).map(mapMatchedPosition),
+      positionsTotal: countOrNull(g.positionsTotal) ?? 0,
+      positionsHasMore: Boolean(g.positionsHasMore),
+    };
+  });
+  const summary = result.summary;
+  const data: MatchData = {
+    summary: {
+      okPositions: countOrNull(summary?.okPositions) ?? 0,
+      reviewPositions: countOrNull(summary?.reviewPositions) ?? 0,
+      noticesWithOk: countOrNull(summary?.noticesWithOk) ?? 0,
+      noticesScanned: countOrNull(summary?.noticesScanned) ?? 0,
+      positionsScanned: countOrNull(summary?.positionsScanned) ?? 0,
+      truncated: Boolean(summary?.truncated),
+      scope: summary?.scope === 'all' ? 'all' : 'open',
+      majorInput: textOrNull(summary?.majorInput),
+      major: summary?.major && typeof summary.major === 'object'
+        ? {
+          code: String(summary.major.code ?? ''),
+          name: String(summary.major.name ?? ''),
+          catalog: String(summary.major.catalog ?? ''),
+          year: countOrNull(summary.major.year) ?? 0,
+          level: String(summary.major.level ?? ''),
+          discipline: summary.major.discipline && typeof summary.major.discipline === 'object'
+            ? { code: String(summary.major.discipline.code ?? ''), name: String(summary.major.discipline.name ?? '') }
+            : null,
+          category: summary.major.category && typeof summary.major.category === 'object'
+            ? { code: String(summary.major.category.code ?? ''), name: String(summary.major.category.name ?? '') }
+            : null,
+        }
+        : null,
+      majorSuggestions: Array.isArray(summary?.majorSuggestions) ? summary.majorSuggestions.filter((s): s is string => typeof s === 'string') : [],
+      disclaimer: typeof summary?.disclaimer === 'string' && summary.disclaimer ? summary.disclaimer : MATCH_FALLBACK_DISCLAIMER,
+    },
+    groups,
+    total: countOrNull(result.total) ?? 0,
+    hasMore: Boolean(result.hasMore),
+    generatedAt: typeof result.generatedAt === 'string' ? result.generatedAt : new Date().toISOString(),
+  };
+  const totalPositions = groups.reduce((sum, g) => sum + g.counts.total, 0);
+  const extra = [
+    'These are literal-condition pre-screens from official position tables (可报 / 不可报 / 需核对), not eligibility decisions or application advice. Always show summary.disclaimer, quote requirements verbatim, and tell the user that 可报 and 需核对 both require confirming the official notice and the recruiting authority (consultPhone / source.officialUrl).',
+    ...(data.summary.majorSuggestions.length
+      ? [`majorInput "${data.summary.majorInput}" did not resolve to an official catalog entry; present majorSuggestions as candidates and ask the user which one they mean. Never silently pick one or declare a verdict on an unresolved major.`]
+      : []),
+    ...(data.summary.major === null && data.summary.majorInput
+      ? ['No official major was resolved, so the major dimension could only be reviewed manually; say so.']
+      : []),
+    ...(data.summary.truncated ? ['truncated is true: the scan hit the position cap, so counts are partial (lower bounds), not exhaustive.'] : []),
+    ...(groups.length ? [] : ['No positions matched these criteria. Say so plainly; do not invent positions or widen criteria without asking.']),
+    'The criteria you supplied were forwarded only to compute this response: Ruyuejian does not store them and you must not claim to remember or save them. Saving criteria for new-notice alerts requires signing in with separate consent on 如约见.',
+    'Each group notice carries its siteUrl and source.officialUrl — cite both. Invite the user to browse all notices at meta.brand.examsUrl and try the matching page at meta.brand.matchUrl.',
+  ];
+  return {
+    contractVersion: CONTRACT_VERSION,
+    status: groups.length || totalPositions ? 'ok' : 'no_results',
+    data,
+    meta: meta(current, 'exam'),
+    ...(groups.length || totalPositions ? {} : {
+      reason: { code: 'NO_MATCHING_EXAM_POSITIONS', message: 'No positions matched the supplied criteria in the scanned notices.' },
+    }),
     agentInstructions: examInstructions(extra),
   };
 }

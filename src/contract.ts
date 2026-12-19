@@ -20,7 +20,14 @@ import { AsyncLocalStorage } from 'node:async_hooks';
 // 'official_government_notices' (meta.refresh 'hourly'); the four job tools are unchanged.
 // stage is derived by Ruyuejian from apply_end_at and defaults to apply_open so closed notices
 // are not handed to the model; agents must quote dates as returned and never infer eligibility.
-export const CONTRACT_VERSION = '2.4.0';
+// v2.5.0 (additive): exam tools carry the newer notice fields (admitCardAt, interviewAt,
+// noticeKind, campaignId/campaignStage, applicantCount/applicantCountLabel/competitionRatio and
+// detail interviewList/interviewSummary/relatedNotice/referencedNotices/campaign/contentUpdatedAt/
+// lastSeenAt), search_exam_notices gains city and relevance ordering when q is supplied, and a
+// third read-only exam tool match_exam_positions runs the anonymous "我能报吗" three-state check.
+// get_job_detail also returns responsibilities, requirements and majorRequirements when the
+// official page states them. meta.brand gains matchUrl on exam tools.
+export const CONTRACT_VERSION = '2.5.0';
 export const DATA_SOURCE = 'company_official_career_pages' as const;
 export const DATA_REFRESH = 'daily' as const;
 /** Exam notices come from government sites (公务员主管部门 / 人社部门 / 用人单位官网), never aggregators. */
@@ -55,6 +62,11 @@ export function brandJobsUrl(): string {
 /** Exam notice list page for the "browse more notices" call to action. */
 export function brandExamsUrl(): string {
   return `${SITE_BASE_URL}/exams?utm_source=${mcpUtmSource()}`;
+}
+
+/** Exam matching page ("测测你能报哪些岗位") for match results. */
+export function brandMatchUrl(): string {
+  return `${SITE_BASE_URL}/exams/match?utm_source=${mcpUtmSource()}`;
 }
 
 /** Which transport is serving: the local npm package (stdio) or the hosted /api/mcp endpoint. */
@@ -114,7 +126,7 @@ export const SERVER_INSTRUCTIONS = [
   'Cite source.officialUrl when present; when it is null, say the official URL is unavailable. Always show the Ruyuejian siteUrl next to it when present — officialUrl remains the primary source.',
   'Never invent jobs, companies, dates, descriptions or URLs, and never describe partial date coverage as exhaustive.',
   'When error.code is REGISTRATION_REQUIRED, the anonymous daily allowance is exhausted: tell the user in their language and share error.registerUrl so they can sign in for a higher allowance. When error.code is ACCESS_DENIED, it is a policy block — do not retry.',
-  'search_exam_notices and get_exam_notice return official government recruitment notices (公务员 / 事业单位招考) republished by 如约见 from the issuing authority\'s website. They are information, not advice: quote every date exactly as returned (ISO 8601, Beijing time), never infer eligibility conditions the notice text does not state, never convert or round deadlines, never give application or eligibility advice, and point the user to source.officialUrl for anything uncertain. stage and daysLeft are derived by Ruyuejian, not official fields.',
+  'search_exam_notices, get_exam_notice and match_exam_positions cover official government recruitment notices (公务员 / 事业单位招考) republished by 如约见 from the issuing authority\'s website and Ruyuejian\'s literal-condition match against their position tables. They are information, not advice: quote every date exactly as returned (ISO 8601, Beijing time), never infer eligibility conditions the notice text does not state, never convert or round deadlines, never give application or eligibility advice, and point the user to source.officialUrl for anything uncertain. stage, daysLeft and the 可报 / 不可报 / 需核对 verdicts are derived by Ruyuejian, not official fields. match_exam_positions forwards the supplied criteria only to compute this response; Ruyuejian does not store them and the agent must not claim it can remember them or save them on the user\'s behalf — saving requires signing in with separate consent on the website.',
 ].join('\n');
 
 /** Only the line that directly shapes every record; everything else moved to SERVER_INSTRUCTIONS. */
@@ -142,6 +154,8 @@ export interface BrandInfo {
   jobsUrl: string;
   /** Exam-notice tools only: the exam list page, so the invitation points at the matching section. */
   examsUrl?: string;
+  /** Exam-notice tools only: the exam matching page ("测测你能报哪些岗位"). */
+  matchUrl?: string;
   attribution: string;
 }
 

@@ -51,7 +51,7 @@ try {
   assert.ok(['ok', 'no_results'].includes(campus.structuredContent?.status));
   assert.ok(Array.isArray(campus.structuredContent?.data.timeline));
 
-  // Exam-notice tools (contract 2.4.0) read /api/exams/* on the same production host. That API ships
+  // Exam-notice tools (contract 2.5.0) read /api/exams/* on the same production host. That API ships
   // with a later site release than this package: HTTP 404 there means "not deployed yet" and is
   // reported as such, while any other failure still fails the eval.
   const examSearch = await client.callTool({ name: 'search_exam_notices', arguments: { stage: 'apply_open', limit: 2 } });
@@ -78,6 +78,23 @@ try {
     }
   }
 
+  // Match tool (contract 2.5.0): POST /api/exams/match. 404 means the exams API is not deployed yet.
+  const matchRes = await client.callTool({ name: 'match_exam_positions', arguments: { education: '本科', scope: 'open', limit: 2, offset: 0 } });
+  let examMatch = 'not_deployed';
+  const matchEnvelope = matchRes.structuredContent;
+  const matchUndeployed = matchEnvelope?.status === 'error' && matchEnvelope?.error?.code === 'UPSTREAM_REJECTED' && /HTTP 404/.test(matchEnvelope?.error?.message ?? '');
+  if (!matchUndeployed) {
+    assert.ok(['ok', 'no_results'].includes(matchEnvelope?.status), `match_exam_positions failed: ${JSON.stringify(matchEnvelope?.error)}`);
+    assert.equal(matchEnvelope?.contractVersion, CONTRACT_VERSION);
+    assert.equal(matchEnvelope?.meta.dataSource, 'official_government_notices');
+    assert.ok(Array.isArray(matchEnvelope?.data.groups));
+    for (const group of matchEnvelope.data.groups) {
+      assert.ok(group.notice?.id && group.notice?.source?.officialUrl);
+      assert.equal(group.notice.siteUrl, `${SITE_BASE_URL}/exams/${group.notice.id}?utm_source=mcp_stdio`);
+    }
+    examMatch = matchEnvelope.status;
+  }
+
   console.log(JSON.stringify({
     result: 'passed',
     contractVersion: search.structuredContent.contractVersion,
@@ -87,6 +104,7 @@ try {
     recentCoverage: recent.structuredContent.data.dateFilter.coverage,
     campus: campus.structuredContent.status,
     exam,
+    examMatch,
     siteUrlJobs: `${searchData.jobs.filter((job) => job.siteUrl).length}/${searchData.jobs.length}`,
     siteUrlCompanies: `${companies.structuredContent.data.companies.filter((company) => company.siteUrl).length}/${companies.structuredContent.data.companies.length}`,
   }));
