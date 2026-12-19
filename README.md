@@ -1,10 +1,10 @@
 # Ruyuejian Jobs MCP
 
-Search China tech jobs from companies' **official career pages**, directly inside Claude, Cursor, Codex, or another MCP client. Every result preserves its official source URL when available, source publication time, first-seen time, and a `siteUrl` link to the job's page on Ruyuejian.
+Search China tech jobs from companies' **official career pages** and official government recruitment notices (公务员 / 事业单位招考), directly inside Claude, Cursor, Codex, or another MCP client. Every result preserves its official source URL when available, source publication time, first-seen time, and a `siteUrl` link to its page on Ruyuejian.
 
-**Data is collected from public official career pages and refreshed daily, not in real time.** Delisted jobs are removed by source-reachability checks and the existing delisting pipeline. No API key is required; the server is read-only.
+**Jobs are collected from public official career pages and refreshed daily; exam notices are collected from the issuing authority's site and refreshed hourly. Neither is real time.** Delisted jobs are removed by source-reachability checks and the existing delisting pipeline; delisted exam notices drop out of listings and detail pages. No API key is required; the server is read-only.
 
-**About the publisher.** Ruyuejian (Chinese name 如约见, <https://www.ruyuejian.com>) is an AI job-search and career-growth platform for the China market; this MCP server is its read-only jobs-data service. Ruyuejian is unrelated to 如约出行 (city transport services) and to 同城约见 (local dating apps).
+**About the publisher.** Ruyuejian (Chinese name 如约见, <https://www.ruyuejian.com>) is an AI job-search and career-growth platform for the China market; this MCP server is its read-only jobs and exam-notices data service. Ruyuejian is unrelated to 如约出行 (city transport services) and to 同城约见 (local dating apps).
 
 ## Links
 
@@ -68,12 +68,20 @@ The response contains active matching jobs with `source.officialUrl`, `source.pu
 
 ## Copy-paste prompts
 
-After connecting, paste these into the chat. They rely only on the real tool inputs (`query`, `city`, `company`, `recruitmentType`, `postedWithinDays`); salary and education are returned fields the agent can show and compare, never server-side filters.
+After connecting, paste these into the chat. They rely only on the real tool inputs (job tools: `query`, `city`, `company`, `recruitmentType`, `postedWithinDays`; exam tools: `examType`, `province`, `city`, `stage`, `q`, `sort`, and the literal criteria of `match_exam_positions`); salary and education are returned fields the agent can show and compare, never server-side filters.
+
+Jobs:
 
 - 帮我找北京最近三天发布的 AI 产品经理岗位，给出官网链接。
 - 深圳和上海在招的数据分析岗位各列 5 个，给出公司名和官网链接。
 - 搜一下字节跳动目前在招的岗位。
 - 最近有哪些公司有校招时间线？列出阶段和官网链接。
+
+Exam notices:
+
+- 北京现在还能报名的公务员和事业单位招考有哪些？给出官方公告链接。
+- 最近一个月发布的事业单位招考公告有哪些？按报名截止时间排序。
+- 帮我看看这个公告的职位表，我是本科计算机专业、非党员，哪些岗位可以报？把需要再核对的也列出来并附原文。
 
 ## Clients
 
@@ -266,11 +274,13 @@ Maintainers: see [PUBLISHING.md](./PUBLISHING.md) for npm, Official Registry, di
 
 ## 中文说明
 
-**关于本站**：如约见（英文 Ruyuejian，官网 https://www.ruyuejian.com）是 AI 求职与职场成长平台，本服务是它的只读招聘数据入口；「如约见」与「如约出行」等城市交通服务、「同城约见」等同城交友类应用无任何关联。
+**关于本站**：如约见（英文 Ruyuejian，官网 https://www.ruyuejian.com）是 AI 求职与职场成长平台，本服务是它的只读招聘与招考数据入口（企业官方招聘岗位 + 官方发布的公务员 / 事业单位招考公告）；「如约见」与「如约出行」等城市交通服务、「同城约见」等同城交友类应用无任何关联。
 
 如约见岗位数据由企业官方招聘页直接采集，非第三方聚合。每条结果尽可能保留官网原始链接、官网发布时间与首次收录时间，并附带 `siteUrl`（该岗位 / 公司在如约见的站内页面链接）；数据按日刷新，**不得宣称实时**。空结果、部分日期覆盖和上游故障都有独立机器可读状态，Agent 不得编造岗位、日期或链接。`agentInstructions` 要求把 `siteUrl` 与官网链接并列展示，官网链接仍是首要来源。为评估 MCP 是否为用户带来有帮助的访问，如约见职位接口会保留 90 天的 MCP 查询记录（查询关键词分词、返回的职位 ID、加盐哈希的网段标识，不含完整 IP 与账号信息），仅用于统计渠道效果，到期自动删除。
 
-**筛选边界**：服务端筛选仅 `query`、`city`、`company`、`recruitmentType`、`postedWithinDays`；薪资、学历、招聘人数为返回字段，由 Agent 展示与比对，不是可筛选条件。
+招考公告数据来自各级政府机关官方网站，非第三方聚合，按小时刷新（非实时）。`search_exam_notices` 检索公告、`get_exam_notice` 读取单条公告（时间线、正文、附件、职位表汇总条件、咨询电话、面试名单、关联公告与专题时间线）、`match_exam_positions` 按学历 / 专业 / 政治面貌 / 基层年限 / 户籍等字面条件对官方职位表做初筛，输出「可报 / 不可报 / 需核对」分组。`stage`、`daysLeft`、`noticeKind` 等为如约见派生字段，不是官方字段；日期精度为天时不得补时刻；报名人数只在公告原文公布时返回、不得估算；缺字段以官方公告为准。初筛只是字面条件核对，**不构成官方报考结论**，务必展示 `summary.disclaimer`，需核对项附职位原文与官方咨询电话。匹配条件只随本次请求发送用于计算，如约见不存储、不记录日志。
+
+**筛选边界**：职位类工具的服务端筛选仅 `query`、`city`、`company`、`recruitmentType`、`postedWithinDays`；薪资、学历、招聘人数为返回字段，由 Agent 展示与比对，不是可筛选条件。招考类工具中 `search_exam_notices` 支持 `examType`、`province`、`city`、`stage`、`q`、`sort`、`limit`、`offset`；`match_exam_positions` 的 `education`、`major`、`politicalStatus`、`grassrootsYears`、`householdProvince` 仅用于本次初筛计算，不落库、不落日志。
 
 **国内访问**：本仓库的权威源是 GitHub（`github.com/aaron20032/ruyuejian-jobs-mcp`）。若访问 GitHub 较慢，可用只读镜像 `gitee.com/mindisland_1_0/ruyuejian-jobs-mcp` 浏览与克隆代码；镜像由 GitHub 单向同步，**Issue、PR 与代码提交请一律提到 GitHub**，在镜像仓的提交会被同步覆盖。
 
