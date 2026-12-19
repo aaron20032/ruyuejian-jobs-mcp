@@ -1,6 +1,6 @@
 {
   "name": "ruyuejian-jobs-mcp",
-  "version": "0.6.0",
+  "version": "0.6.1",
   "mcpName": "com.ruyuejian/ruyuejian-jobs-mcp",
   "description": "Search China tech jobs from official company career pages and official government exam notices with traceable sources.",
   "type": "module",
