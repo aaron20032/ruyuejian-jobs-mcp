@@ -283,7 +283,7 @@ tools:
       返回空结果表示该条件下确实没有公告（不是接口故障），请如实说明，禁止编造公告、日期、人数或链接。
     args:
       - name: exam_type
-        description: 考试类型，不传则不限。civil_national=国考，civil_provincial=省考，public_institution=事业单位，teacher=教师，medical=医疗卫生，sanzhi=三支一扶，xuandiao=选调，military_civilian=军队文职，other=其他。
+        description: 考试类型，不传则不限。civil_national=国考，civil_provincial=省考，public_institution=事业单位，teacher=教师，medical=医疗卫生，sanzhi=三支一扶，xuandiao=选调，linxuan=遴选（在职公务员公开遴选，非国考/省考招录），military_civilian=军队文职，other=其他。
         type: string
         enum:
           - civil_national
@@ -293,6 +293,7 @@ tools:
           - medical
           - sanzhi
           - xuandiao
+          - linxuan
           - military_civilian
           - other
         position: query

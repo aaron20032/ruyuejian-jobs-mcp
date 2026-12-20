@@ -293,6 +293,7 @@
                 "medical",
                 "sanzhi",
                 "xuandiao",
+                "linxuan",
                 "military_civilian",
                 "other"
               ]
@@ -980,6 +981,7 @@
               "medical",
               "sanzhi",
               "xuandiao",
+              "linxuan",
               "military_civilian",
               "other"
             ],
@@ -1137,6 +1139,7 @@
               "medical",
               "sanzhi",
               "xuandiao",
+              "linxuan",
               "military_civilian",
               "other"
             ]

@@ -582,7 +582,7 @@ export async function executeTool<T>(
 
 // ---- 招考公告（exam notices，契约 2.5.0）----
 
-const EXAM_TYPES = new Set(['civil_national', 'civil_provincial', 'public_institution', 'teacher', 'medical', 'sanzhi', 'xuandiao', 'military_civilian', 'other']);
+const EXAM_TYPES = new Set(['civil_national', 'civil_provincial', 'public_institution', 'teacher', 'medical', 'sanzhi', 'xuandiao', 'linxuan', 'military_civilian', 'other']);
 const EXAM_STAGES = new Set(['published', 'upcoming', 'apply_open', 'apply_closed', 'exam_done', 'archived', 'delisted']);
 const EXAM_FILTER_STAGES = new Set(['published', 'upcoming', 'apply_open', 'apply_closed', 'exam_done']);
 

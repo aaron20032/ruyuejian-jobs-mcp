@@ -954,6 +954,7 @@ tools:
           - medical
           - sanzhi
           - xuandiao
+          - linxuan
           - military_civilian
           - other
         position: query
