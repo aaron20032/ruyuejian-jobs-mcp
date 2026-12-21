@@ -220,7 +220,7 @@ const ExamNoticeSchema = z.object({
   province: z.string().nullable(),
   city: z.string().nullable(),
   organizer: z.string().nullable().describe('Recruiting authority or employer as stated in the notice.'),
-  recruitCount: z.number().int().nullable().describe('Number of positions the notice states it recruits; null when the notice does not state it.'),
+  recruitCount: z.number().int().nullable().describe('Planned hires for the notice: the figure stated in the notice text, or (when the notice states none) the sum of headcounts parsed from its official position table — see recruitCountSource. null when neither is available; never present it as a quoted figure without checking the source.'),
   sourcePostedAt: isoNullable.describe('Publication date on the issuing authority\'s website.'),
   applyStartAt: isoNullable,
   applyEndAt: isoNullable.describe('Application deadline exactly as extracted. Quote it as returned; do not convert or round it.'),
@@ -245,6 +245,7 @@ const ExamNoticeSchema = z.object({
   campaignStage: z.string().nullable().describe('Stage within the topical campaign when assigned; not an official field.'),
   applicantCount: z.number().int().nullable().describe('Number of applicants ONLY when the notice itself publishes it; null otherwise. Never estimate.'),
   applicantCountLabel: z.string().nullable().describe('Wording exactly as published for applicantCount; null when absent.'),
+  recruitCountSource: z.enum(['body','positions_sum','llm','manual']).nullable().describe('Where recruitCount came from: body = stated in the notice text, positions_sum = summed from the official position table because the text states no total, llm = model extraction, manual = editorial correction.'),
   competitionRatio: z.number().nullable().describe('Applicants per planned hire computed from the officially published applicantCount and recruitCount; null unless both are stated. Estimate-free derivation, not an official statistic.'),
 });
 

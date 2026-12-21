@@ -127,6 +127,7 @@ export interface UpstreamExamNotice {
   city?: string | null;
   organizer?: string | null;
   recruitCount?: number | null;
+  recruitCountSource?: string | null;
   sourcePostedAt?: string | null;
   applyStartAt?: string | null;
   applyEndAt?: string | null;

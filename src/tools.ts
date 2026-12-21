@@ -595,6 +595,7 @@ interface ExamNotice {
   city: string | null;
   organizer: string | null;
   recruitCount: number | null;
+  recruitCountSource: string | null;
   sourcePostedAt: string | null;
   applyStartAt: string | null;
   applyEndAt: string | null;
@@ -684,6 +685,8 @@ function mapExamNotice(n: UpstreamExamNotice): ExamNotice {
     city: n.city ?? null,
     organizer: n.organizer ?? null,
     recruitCount: countOrNull(n.recruitCount),
+    recruitCountSource: (['body', 'positions_sum', 'llm', 'manual'] as string[]).includes(String(n.recruitCountSource))
+      ? String(n.recruitCountSource) : null,
     sourcePostedAt: isoOrNull(n.sourcePostedAt),
     applyStartAt: isoOrNull(n.applyStartAt),
     applyEndAt: isoOrNull(n.applyEndAt),

@@ -46,7 +46,7 @@ describe('Streamable HTTP transport', () => {
     const result = await client.callTool({ name: 'search_jobs', arguments: { query: 'AI 产品经理', city: '北京', limit: 20, offset: 0 } });
     expect(result.isError).not.toBe(true);
     expect(result.structuredContent).toMatchObject({
-      contractVersion: '2.6.0', status: 'ok',
+      contractVersion: '2.7.0', status: 'ok',
       data: { jobs: [{
         id: '11111111-1111-4111-8111-111111111111',
         source: { officialUrl: 'https://careers.example.com/jobs/123' },
@@ -69,7 +69,7 @@ describe('Streamable HTTP transport', () => {
     const search = await client.callTool({ name: 'search_exam_notices', arguments: { examType: 'civil_provincial', limit: 3 } });
     expect(search.isError).not.toBe(true);
     expect(search.structuredContent).toMatchObject({
-      contractVersion: '2.6.0', status: 'ok',
+      contractVersion: '2.7.0', status: 'ok',
       meta: { dataSource: 'official_government_notices', brand: { examsUrl: 'https://www.ruyuejian.com/exams?utm_source=mcp_hosted' } },
       data: { notices: [{ siteUrl: 'https://www.ruyuejian.com/exams/22222222-2222-4222-8222-222222222222?utm_source=mcp_hosted' }] },
     });

@@ -32,7 +32,11 @@ import { AsyncLocalStorage } from 'node:async_hooks';
 // track for in-service civil servants: distinct from civil_national (录用 recruitment exam) and from
 // civil_provincial, so agents must not present 遴选 notices as 国考 / 省考 recruitment or infer that
 // fresh graduates may apply. A notice titled 中央机关公开遴选、公开选调 stays xuandiao.
-export const CONTRACT_VERSION = '2.6.0';
+// v2.7.0 (additive): exam notices carry recruitCountSource ('body' | 'positions_sum' | 'llm' | 'manual').
+// recruitCount is the figure stated in the notice, or — when the notice states no total — the sum of
+// headcounts parsed from the official position table (positions_sum). Agents must not present a
+// positions_sum / llm value as a figure quoted from the notice text.
+export const CONTRACT_VERSION = '2.7.0';
 export const DATA_SOURCE = 'company_official_career_pages' as const;
 export const DATA_REFRESH = 'daily' as const;
 /** Exam notices come from government sites (公务员主管部门 / 人社部门 / 用人单位官网), never aggregators. */
