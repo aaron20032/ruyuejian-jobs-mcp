@@ -1115,6 +1115,12 @@
             "type": "number",
             "nullable": true,
             "description": "报名人数 / 招录人数；仅在两者都有官方数字时给出"
+          },
+          "recruitCountSource": {
+            "type": "string",
+            "nullable": true,
+            "enum": ["body", "positions_sum", "llm", "manual"],
+            "description": "recruitCount 的来源：body=公告正文写明；positions_sum=正文未写总数、由官方职位表人数汇总；llm=模型抽取；manual=人工校正。positions_sum / llm 的数字不得表述为公告原文引用"
           }
         }
       },
@@ -1251,6 +1257,10 @@
           },
           "competitionRatio": {
             "type": "number",
+            "nullable": true
+          },
+          "recruitCountSource": {
+            "type": "string",
             "nullable": true
           },
           "status": {
