@@ -46,7 +46,7 @@ export const ListCompaniesInputSchema = z.object({
 
 export const EmptyInputSchema = z.object({});
 
-export const EXAM_TYPES = ['civil_national', 'civil_provincial', 'public_institution', 'teacher', 'medical', 'sanzhi', 'xuandiao', 'military_civilian', 'other'] as const;
+export const EXAM_TYPES = ['civil_national', 'civil_provincial', 'public_institution', 'teacher', 'medical', 'sanzhi', 'xuandiao', 'linxuan', 'military_civilian', 'other'] as const;
 /** Values the upstream stage filter accepts (published = the notice states no application deadline). */
 export const EXAM_STAGE_FILTERS = ['apply_open', 'upcoming', 'apply_closed', 'exam_done', 'published'] as const;
 /** Every value the upstream can derive; archived / delisted never appear in lists but a detail may carry them. */
@@ -54,7 +54,7 @@ export const EXAM_STAGES = [...EXAM_STAGE_FILTERS, 'archived', 'delisted'] as co
 
 export const SearchExamNoticesInputSchema = z.object({
   examType: z.enum(EXAM_TYPES).optional()
-    .describe('Notice category. civil_national = 国考 (national civil service), civil_provincial = 省考 (provincial civil service), public_institution = 事业单位, teacher = 教师编, medical = 医疗编, sanzhi = 三支一扶, xuandiao = 选调, military_civilian = 军队文职.'),
+    .describe('Notice category. civil_national = 国考 (national civil service recruitment exam), civil_provincial = 省考 (provincial civil service recruitment exam), public_institution = 事业单位, teacher = 教师编, medical = 医疗编, sanzhi = 三支一扶, xuandiao = 选调, linxuan = 遴选 (open selection of serving civil servants into higher-level organs such as 中央机关公开遴选公务员 — a transfer track for in-service civil servants, NOT the 国考 recruitment exam and NOT 省考), military_civilian = 军队文职.'),
   province: z.string().trim().min(1).max(32).optional()
     .describe('Chinese province-level name exactly as written by users, for example "广东" or "北京". "全国" matches nationwide notices such as 国考. Do not convert it to a slug or pinyin.'),
   city: z.string().trim().min(1).max(32).optional()
@@ -220,7 +220,7 @@ const ExamNoticeSchema = z.object({
   province: z.string().nullable(),
   city: z.string().nullable(),
   organizer: z.string().nullable().describe('Recruiting authority or employer as stated in the notice.'),
-  recruitCount: z.number().int().nullable().describe('Number of positions the notice states it recruits; null when the notice does not state it.'),
+  recruitCount: z.number().int().nullable().describe('Planned hires for the notice: the figure stated in the notice text, or (when the notice states none) the sum of headcounts parsed from its official position table — see recruitCountSource. null when neither is available; never present it as a quoted figure without checking the source.'),
   sourcePostedAt: isoNullable.describe('Publication date on the issuing authority\'s website.'),
   applyStartAt: isoNullable,
   applyEndAt: isoNullable.describe('Application deadline exactly as extracted. Quote it as returned; do not convert or round it.'),
@@ -245,6 +245,7 @@ const ExamNoticeSchema = z.object({
   campaignStage: z.string().nullable().describe('Stage within the topical campaign when assigned; not an official field.'),
   applicantCount: z.number().int().nullable().describe('Number of applicants ONLY when the notice itself publishes it; null otherwise. Never estimate.'),
   applicantCountLabel: z.string().nullable().describe('Wording exactly as published for applicantCount; null when absent.'),
+  recruitCountSource: z.enum(['body','positions_sum','llm','manual']).nullable().describe('Where recruitCount came from: body = stated in the notice text, positions_sum = summed from the official position table because the text states no total, llm = model extraction, manual = editorial correction.'),
   competitionRatio: z.number().nullable().describe('Applicants per planned hire computed from the officially published applicantCount and recruitCount; null unless both are stated. Estimate-free derivation, not an official statistic.'),
 });
 

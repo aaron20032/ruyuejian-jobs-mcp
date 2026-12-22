@@ -582,7 +582,7 @@ export async function executeTool<T>(
 
 // ---- 招考公告（exam notices，契约 2.5.0）----
 
-const EXAM_TYPES = new Set(['civil_national', 'civil_provincial', 'public_institution', 'teacher', 'medical', 'sanzhi', 'xuandiao', 'military_civilian', 'other']);
+const EXAM_TYPES = new Set(['civil_national', 'civil_provincial', 'public_institution', 'teacher', 'medical', 'sanzhi', 'xuandiao', 'linxuan', 'military_civilian', 'other']);
 const EXAM_STAGES = new Set(['published', 'upcoming', 'apply_open', 'apply_closed', 'exam_done', 'archived', 'delisted']);
 const EXAM_FILTER_STAGES = new Set(['published', 'upcoming', 'apply_open', 'apply_closed', 'exam_done']);
 
@@ -595,6 +595,7 @@ interface ExamNotice {
   city: string | null;
   organizer: string | null;
   recruitCount: number | null;
+  recruitCountSource: string | null;
   sourcePostedAt: string | null;
   applyStartAt: string | null;
   applyEndAt: string | null;
@@ -684,6 +685,8 @@ function mapExamNotice(n: UpstreamExamNotice): ExamNotice {
     city: n.city ?? null,
     organizer: n.organizer ?? null,
     recruitCount: countOrNull(n.recruitCount),
+    recruitCountSource: (['body', 'positions_sum', 'llm', 'manual'] as string[]).includes(String(n.recruitCountSource))
+      ? String(n.recruitCountSource) : null,
     sourcePostedAt: isoOrNull(n.sourcePostedAt),
     applyStartAt: isoOrNull(n.applyStartAt),
     applyEndAt: isoOrNull(n.applyEndAt),

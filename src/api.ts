@@ -127,6 +127,7 @@ export interface UpstreamExamNotice {
   city?: string | null;
   organizer?: string | null;
   recruitCount?: number | null;
+  recruitCountSource?: string | null;
   sourcePostedAt?: string | null;
   applyStartAt?: string | null;
   applyEndAt?: string | null;
@@ -456,7 +457,7 @@ export class JobsApi implements JobsGateway {
         method: init?.method ?? 'GET',
         headers: {
           Accept: 'application/json',
-          'User-Agent': 'ruyuejian-jobs-mcp/0.6.1',
+          'User-Agent': 'ruyuejian-jobs-mcp/0.7.0',
           ...(init ? { 'Content-Type': 'application/json' } : {}),
           // Transport surface: a stdio caller's IP is the user's own machine, a hosted caller's is usually a
           // platform gateway. The jobs API only uses this to weigh its per-caller exposure ledger.

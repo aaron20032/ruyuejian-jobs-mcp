@@ -61,7 +61,7 @@ describe('MCP protocol integration', () => {
     const result = await client.callTool({ name: 'search_jobs', arguments: { query: 'AI 产品经理', city: '北京', limit: 20, offset: 0 } });
     expect(result.isError).not.toBe(true);
     expect(result.structuredContent).toMatchObject({
-      contractVersion: '2.5.0', status: 'ok',
+      contractVersion: '2.7.0', status: 'ok',
       meta: { brand: { name: '如约见', nameEn: 'Ruyuejian' } },
       data: { jobs: [{
         id: '11111111-1111-4111-8111-111111111111',
@@ -71,7 +71,7 @@ describe('MCP protocol integration', () => {
     });
     // The text content (what non-structured clients read) carries the same link.
     expect(JSON.parse((result.content as Array<{ text: string }>)[0].text)).toMatchObject({
-      contractVersion: '2.5.0',
+      contractVersion: '2.7.0',
       data: { jobs: [{ siteUrl: 'https://www.ruyuejian.com/job/11111111-1111-4111-8111-111111111111?utm_source=mcp_stdio' }] },
     });
   });
@@ -118,7 +118,7 @@ describe('MCP protocol integration', () => {
       const searchResult = await examClient.callTool({ name: 'search_exam_notices', arguments: { province: '广东', limit: 5 } });
       expect(searchResult.isError).not.toBe(true);
       expect(searchResult.structuredContent).toMatchObject({
-        contractVersion: '2.5.0', status: 'ok',
+        contractVersion: '2.7.0', status: 'ok',
         meta: { dataSource: 'official_government_notices', brand: { name: '如约见', examsUrl: expect.stringContaining('/exams?utm_source=mcp_stdio') } },
         data: { notices: [{ id: '22222222-2222-4222-8222-222222222222', siteUrl: 'https://www.ruyuejian.com/exams/22222222-2222-4222-8222-222222222222?utm_source=mcp_stdio' }] },
       });

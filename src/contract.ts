@@ -27,7 +27,16 @@ import { AsyncLocalStorage } from 'node:async_hooks';
 // third read-only exam tool match_exam_positions runs the anonymous "我能报吗" three-state check.
 // get_job_detail also returns responsibilities, requirements and majorRequirements when the
 // official page states them. meta.brand gains matchUrl on exam tools.
-export const CONTRACT_VERSION = '2.5.0';
+// v2.6.0 (additive): the examType enum gains 'linxuan' (公开遴选公务员 — open selection of
+// serving civil servants into higher-level organs, e.g. 中央机关公开遴选公务员). It is a transfer
+// track for in-service civil servants: distinct from civil_national (录用 recruitment exam) and from
+// civil_provincial, so agents must not present 遴选 notices as 国考 / 省考 recruitment or infer that
+// fresh graduates may apply. A notice titled 中央机关公开遴选、公开选调 stays xuandiao.
+// v2.7.0 (additive): exam notices carry recruitCountSource ('body' | 'positions_sum' | 'llm' | 'manual').
+// recruitCount is the figure stated in the notice, or — when the notice states no total — the sum of
+// headcounts parsed from the official position table (positions_sum). Agents must not present a
+// positions_sum / llm value as a figure quoted from the notice text.
+export const CONTRACT_VERSION = '2.7.0';
 export const DATA_SOURCE = 'company_official_career_pages' as const;
 export const DATA_REFRESH = 'daily' as const;
 /** Exam notices come from government sites (公务员主管部门 / 人社部门 / 用人单位官网), never aggregators. */
