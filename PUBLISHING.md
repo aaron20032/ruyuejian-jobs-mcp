@@ -73,7 +73,14 @@ GitHub 仓库 `github.com/aaron20032/ruyuejian-jobs-mcp` 是**唯一权威源**�
 ### 镜像同步操作
 
 1. 先按第 1 步把主仓库 `mcp/` 的改动推到 GitHub `main`。
-2. 在 Gitee 仓库首页点「同步」（同步来源已配为 `https://github.com/aaron20032/ruyuejian-jobs-mcp.git`）；或改用「管理 → 仓库镜像管理」的 Pull 方向镜像实现自动同步（需 GitHub 私人令牌，`repo` 必选；勾选自动同步还需 `admin:repo_hook`，它在 GitHub 侧自动生成 webhook）。
+2. **先等自动同步，再考虑手工点**。同步来源已配为 `https://github.com/aaron20032/ruyuejian-jobs-mcp.git`，GitHub push 后 Gitee 一般会自行拉取，但**延迟不稳定**：2026-12-22 实测一次 push 后 20 多分钟仍未动（期间连续 `ls-remote` 都停在旧 sha），下一次 push 后几分钟内反而一次性追平了两次提交。因此判据是「推完再等一会儿复核 ref」，不要一看到滞后就去点首页的「同步」——那个按钮的文案是**「点击从 … 强制同步」**，会覆盖 Gitee 侧分支/标签/提交记录。**真要手工点之前**，先确认 Gitee 没有独有提交（否则强制同步会丢工作）：
+
+   ```bash
+   G=$(git ls-remote --heads https://gitee.com/mindisland_1_0/ruyuejian-jobs-mcp.git main | cut -f1)
+   git merge-base --is-ancestor "$G" origin/main && echo "ANCESTOR OK" || echo "WARNING: Gitee 有 GitHub 之外的提交"
+   ```
+
+   长期自动化可改用「管理 → 仓库镜像管理」的 Pull 方向镜像（需 GitHub 私人令牌，`repo` 必选；勾选自动同步还需 `admin:repo_hook`，它在 GitHub 侧自动生成 webhook）。
 3. 复核两边一致：
 
    ```bash
