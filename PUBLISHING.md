@@ -442,7 +442,7 @@ Finding relevant openings often means jumping between company career pages, filt
 
 The data is collected from public company career pages rather than third-party job-board aggregators. Results preserve the official source URL when available, official publication time and first-seen time. It is refreshed daily, not in real time; unavailable fields remain null.
 
-There are six read-only tools: search_jobs, get_job_detail, list_companies, get_campus_timeline, search_exam_notices (official government recruitment notices, 公务员 / 事业单位招考) and get_exam_notice. Empty results, partial date-window coverage and upstream failures are explicit so the agent should not fill gaps from memory.
+There are seven read-only tools: search_jobs, get_job_detail, list_companies, get_campus_timeline, search_exam_notices (official government recruitment notices, 公务员 / 事业单位招考), get_exam_notice and match_exam_positions (an anonymous pre-screen of official exam position tables against the criteria the user provides; it is not eligibility advice). Empty results, partial date-window coverage and upstream failures are explicit so the agent should not fill gaps from memory.
 
 Install:
 {
