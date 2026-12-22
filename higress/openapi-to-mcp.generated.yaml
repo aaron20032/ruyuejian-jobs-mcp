@@ -199,6 +199,7 @@ tools:
           - **data.qualityFlags**: 机器质量标记；带标记的字段需以官方原文为准 (Type: array)
             - **data.qualityFlags[]**: Items of type string
           - **data.recruitCount**:  (Type: integer)
+          - **data.recruitCountSource**:  (Type: string)
           - **data.sourceCount**:  (Type: integer)
           - **data.sourceKey**:  (Type: string)
           - **data.sourceName**:  (Type: string)
@@ -319,6 +320,8 @@ tools:
               type: array
             recruitCount:
               type: integer
+            recruitCountSource:
+              type: string
             sourceCount:
               type: integer
             sourceKey:
@@ -1029,6 +1032,7 @@ tools:
             - **data.items[].qualityFlags**: 机器质量标记（needs_review / low_confidence_dates / positions_unparsed / ocr_low_confidence 等）；带标记的字段需以官方原文为准 (Type: array)
               - **data.items[].qualityFlags[]**: Items of type string
             - **data.items[].recruitCount**: 公告公布的招录人数；未公布为 null (Type: integer)
+            - **data.items[].recruitCountSource**: recruitCount 的来源：body=公告正文写明；positions_sum=正文未写总数、由官方职位表人数汇总；llm=模型抽取；manual=人工校正。positions_sum / llm 的数字不得表述为公告原文引用 (Type: string)
             - **data.items[].sourceCount**: 转载同一公告的官方来源数 (Type: integer)
             - **data.items[].sourceKey**: 来源站点标识 (Type: string)
             - **data.items[].sourceName**: 来源站点名称 (Type: string)
@@ -1114,6 +1118,9 @@ tools:
                   recruitCount:
                     description: 公告公布的招录人数；未公布为 null
                     type: integer
+                  recruitCountSource:
+                    description: recruitCount 的来源：body=公告正文写明；positions_sum=正文未写总数、由官方职位表人数汇总；llm=模型抽取；manual=人工校正。positions_sum / llm 的数字不得表述为公告原文引用
+                    type: string
                   sourceCount:
                     description: 转载同一公告的官方来源数
                     type: integer
